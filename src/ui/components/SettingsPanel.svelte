@@ -1,0 +1,99 @@
+<script lang="ts">
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import Download from '@lucide/svelte/icons/download';
+  import Upload from '@lucide/svelte/icons/upload';
+  import { getTabDockStore } from '../../core/workspace.svelte';
+
+  const store = getTabDockStore();
+
+  let backupJson = $state('');
+  let statusMessage = $state<string | null>(null);
+
+  function handleExport() {
+    backupJson = store.exportSnapshotJson();
+    statusMessage = 'Snapshot generated. Copy or save this JSON backup.';
+  }
+
+  async function handleImport() {
+    if (!backupJson.trim()) return;
+    try {
+      await store.importSnapshotJson(backupJson);
+      statusMessage = 'Workspace snapshot restored.';
+    } catch (err) {
+      statusMessage = err instanceof Error ? err.message : 'Failed to import JSON.';
+    }
+  }
+</script>
+
+<div class="flex h-full flex-col overflow-y-auto bg-background p-6">
+  <div class="mx-auto w-full max-w-2xl">
+    <button
+      type="button"
+      onclick={() => store.setStageMode('surface')}
+      class="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft class="size-4" aria-hidden="true" />
+      Back to workspace
+    </button>
+
+    <div class="rounded-md border border-border bg-card p-6">
+      <h1 class="text-lg font-semibold">Workspace Settings &amp; Backup</h1>
+      <p class="mt-1 text-sm text-muted-foreground">
+        Portable <code class="font-mono">WorkspaceSnapshotV1</code> schema shared between the Browser
+        Extension and future Tauri v2 desktop runtime.
+      </p>
+
+      <div class="mt-4 grid grid-cols-3 gap-3">
+        <div class="rounded-md border border-border bg-background p-3">
+          <div class="text-xs text-muted-foreground">Services</div>
+          <div class="mt-1 font-mono text-xl font-semibold tabular-nums">
+            {store.services.length}
+          </div>
+        </div>
+        <div class="rounded-md border border-border bg-background p-3">
+          <div class="text-xs text-muted-foreground">Live Surfaces</div>
+          <div class="mt-1 font-mono text-xl font-semibold tabular-nums text-success">
+            {store.liveCount}
+          </div>
+        </div>
+        <div class="rounded-md border border-border bg-background p-3">
+          <div class="text-xs text-muted-foreground">Groups</div>
+          <div class="mt-1 font-mono text-xl font-semibold tabular-nums">
+            {store.groups.length}
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6 flex gap-2">
+        <button
+          type="button"
+          onclick={handleExport}
+          class="inline-flex items-center gap-2 rounded-md border border-border bg-secondary px-3 py-2 text-sm hover:opacity-90"
+        >
+          <Download class="size-4" aria-hidden="true" />
+          Export JSON
+        </button>
+        <button
+          type="button"
+          onclick={handleImport}
+          class="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          <Upload class="size-4" aria-hidden="true" />
+          Import JSON
+        </button>
+      </div>
+
+      {#if statusMessage}
+        <p class="mt-3 text-sm text-primary">{statusMessage}</p>
+      {/if}
+
+      <textarea
+        bind:value={backupJson}
+        rows={10}
+        placeholder="Exported JSON appears here, or paste a TabDock backup to restore..."
+        aria-label="Workspace backup JSON"
+        class="mt-4 w-full rounded-md border border-input bg-background p-3 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      ></textarea>
+    </div>
+  </div>
+</div>

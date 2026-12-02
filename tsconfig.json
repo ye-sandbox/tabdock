@@ -1,0 +1,32 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
+    "strict": true,
+    "noImplicitAny": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "@entrypoints/*": ["./entrypoints/*"]
+    },
+    "types": ["chrome", "vite/client", "svelte"]
+  },
+  "include": [
+    ".wxt/wxt.d.ts",
+    "src",
+    "entrypoints",
+    "tests",
+    "wxt.config.ts",
+    "vitest.config.ts",
+    "svelte.config.js",
+    "eslint.config.js"
+  ]
+}

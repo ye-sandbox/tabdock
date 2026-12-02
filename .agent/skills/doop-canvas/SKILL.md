@@ -27,11 +27,13 @@ Standard operational playbook for preventing visual drift when prototyping new s
 ## 2. When to Use (Triggers)
 
 Activate this skill whenever:
+
 - Creating a **new screen, modal, drawer, or workflow** (both greenfield prototyping and post-launch evolution) where visual consistency matters.
 - Refactoring layout density, navigation hierarchy, or visual structure across multiple screens side by side.
 - Initializing (`seed`) a project's Doop Design Memory with representative anchor frames and CSS/Tailwind tokens.
 
 Do NOT activate this skill when:
+
 - Executing purely backend/API/database changes with zero UI impact.
 - Performing trivial 1-line copy or CSS token fixes where a canvas round-trip adds unnecessary friction.
 
@@ -43,6 +45,7 @@ Every repository participating in the Doop workflow declares a compact contract 
 
 ```markdown
 ## Doop Canvas Contract
+
 - **Canvas ID:** `/c/<canvas-id>`
 - **Anchor Frames (Design Memory):** `Dashboard`, `ListView`, `StandardModal`
 - **Token Source:** `src/app.css`
@@ -104,11 +107,13 @@ Run AFTER the human approves (or edits) the proposed frame on Doop:
 
 ```markdown
 // BAD: Creating a fresh unnamed canvas every feature and pasting raw frame HTML into React
+
 1. Agent creates a new Doop canvas for "Settings v2" (orphaned from anchor frames)
 2. Agent skips get_frame_screenshot and asks user to review broken overflow
 3. After approval, agent pastes raw iframe HTML + inline <style> directly into src/pages/Settings.tsx
 
 // GOOD: Anchored side-by-side proposal (or Before/After pair) + component-mapped implementation
+
 1. Agent reads Canvas ID `/c/proj-alpha` from .agent/NOTES.md and calls get_guide
 2. For an existing screen redesign, agent preserves `Settings (Before)` and renders `Settings (After)` beside it, verifying parity with get_frame_screenshot
 3. Human compares Before/After, tweaks card padding directly in Doop inspector, and approves

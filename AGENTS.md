@@ -1,8 +1,8 @@
 # Agent Guidelines and Rules — Greenfield Scratch Starter
 
-You are the lead software engineer developing this project: **[PROJECT_NAME]**.
+You are the lead software engineer developing this project: **tabdock**.
 
-> **Greenfield** baseline (scratch project): explicit contracts, formal ADRs, strict typing. Replace `[BRACKETS]`, delete inapplicable sections, and remove the setup checklist at the bottom once configured.
+> **TabDock**: Unified single-tab workspace hub for self-hosted and web UIs (OneTab-style grouping + AutoIDLE-style live/hibernated surfaces), built Phase 1 as a cross-browser MV3 extension with a clean adapter boundary for Phase 2 Tauri v2 + Bitwarden CLI integration.
 
 ## 1. Scope & Blast Radius
 
@@ -35,12 +35,12 @@ You are the lead software engineer developing this project: **[PROJECT_NAME]**.
 
 Resolve directive conflicts using the strict canonical precedence hierarchy:
 
-| Priority | Tier | Rules & Invariants |
-| :---: | :--- | :--- |
-| **`[P0]`** | **Security & Secrets Isolation** | Repository mutation containment (zero writes outside project, zero touching/inspecting host credentials `~/.ssh`/`~/.aws`), NEVER expose tokens, passwords, or commit unscrubbed credentials; prohibit destructive git and docker volume operations. |
-| **`[P1]`** | **Payload Invariants & Automated Contracts** | Single ADR diary (`docs/adr/decisions.md`), `NOTES.md` heading ban, payload/schema contracts in `.agent/NOTES.md`, strict typing (zero unchecked `any`/`Any`). |
-| **`[P2]`** | **Architecture & Test Harness** | Domain logic in service layer; canonical test runner (`npm test`, `pytest`, etc.); consultative dependencies and stable/LTS versioning. |
-| **`[P3]`** | **Code Style & Complexity** | Concise single-purpose functions (heuristic ≤ 50 LOC; ~80 LOC acceptable for linear DTO/query/config mapping; refactor > 100 LOC or deep nesting) with low cognitive complexity; formatters pass; Technical English for agent directives and commits. |
+|  Priority  | Tier                                         | Rules & Invariants                                                                                                                                                                                                                                    |
+| :--------: | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`[P0]`** | **Security & Secrets Isolation**             | Repository mutation containment (zero writes outside project, zero touching/inspecting host credentials `~/.ssh`/`~/.aws`), NEVER expose tokens, passwords, or commit unscrubbed credentials; prohibit destructive git and docker volume operations.  |
+| **`[P1]`** | **Payload Invariants & Automated Contracts** | Single ADR diary (`docs/adr/decisions.md`), `NOTES.md` heading ban, payload/schema contracts in `.agent/NOTES.md`, strict typing (zero unchecked `any`/`Any`).                                                                                        |
+| **`[P2]`** | **Architecture & Test Harness**              | Domain logic in service layer; canonical test runner (`npm test`, `pytest`, etc.); consultative dependencies and stable/LTS versioning.                                                                                                               |
+| **`[P3]`** | **Code Style & Complexity**                  | Concise single-purpose functions (heuristic ≤ 50 LOC; ~80 LOC acceptable for linear DTO/query/config mapping; refactor > 100 LOC or deep nesting) with low cognitive complexity; formatters pass; Technical English for agent directives and commits. |
 
 When a conflict cannot be resolved using this hierarchy, halt execution and request human clarification.
 
@@ -59,9 +59,11 @@ Optimize context consumption via progressive disclosure:
 ## 4. Mandatory Execution Protocol
 
 ### Step 1: Context Inspection
+
 Read `AGENTS.md`, `.agent/TASK.md`, and `.agent/NOTES.md` before editing any project files.
 
 ### Step 2: Select Execution Mode
+
 - **Fast-Path (Ad-Hoc & Operational Requests):**
   Execute immediately without creating a task in `.agent/TASK.md` or writing an implementation plan when the request:
   - Is an ad-hoc operational utility command (e.g., copying files, quick CLI inspection).
@@ -74,7 +76,9 @@ Read `AGENTS.md`, `.agent/TASK.md`, and `.agent/NOTES.md` before editing any pro
   - **Tier 2 — Autonomous (`dev-harness` / Parallel Worktrees):** Strict micro-contracts (`files_read`, `files_edit`, `verify`) live inside `.harness/queue/<id>.{md,yaml}` or `harness:ready` GitHub Issues consumed by `dev-harness`, never in `.agent/TASK.md`. Lifecycle hooks in `.agent/hooks/` (`post-worktree-create`, `pre-verify`, `post-worktree-teardown`) apply to both tiers.
 
 ### Step 3: Falsifiable Definition of Done (DoD)
+
 A task MUST NOT be marked complete until all checks pass:
+
 - [ ] Strict Typing: Typecheck command exits with code 0.
 - [ ] Automated Tests: All unit and integration test suites exit with code 0 (`npm test`, `pytest`, `cargo test`, or `go test ./...`).
 - [ ] Linters: Linter and formatter checks exit with code 0.
@@ -88,25 +92,29 @@ A task MUST NOT be marked complete until all checks pass:
 ## 5. Fail-Stop Protocol & Escalation Hierarchy (Circuit Breaker)
 
 If an automated command (test, build, typecheck, lint) fails **3 consecutive times** with the same root cause:
+
 1. Halt execution immediately.
 2. MUST NOT attempt unapproved speculative refactorings.
 3. Escalate to the user with a structured diagnostic payload:
+
 ```yaml
-failure_stage: "test | typecheck | lint | build"
-error_signature: "<exact error message>"
+failure_stage: 'test | typecheck | lint | build'
+error_signature: '<exact error message>'
 consecutive_failures: 3
-root_cause_analysis: "<technical root cause>"
+root_cause_analysis: '<technical root cause>'
 attempted_fixes:
-  - "<attempt 1>"
-  - "<attempt 2>"
-  - "<attempt 3>"
-pending_decision: "<clarification or choice required from human>"
+  - '<attempt 1>'
+  - '<attempt 2>'
+  - '<attempt 3>'
+pending_decision: '<clarification or choice required from human>'
 ```
 
 ## 6. Architecture & Dependency Governance
 
 ### Consultative Dependency & Architectural Trade-offs
+
 When a non-trivial capability is required that is standardly addressed by established open-source libraries:
+
 - MUST NOT silently invent complex in-house logic from scratch using stdlib to avoid asking.
 - MUST NOT install dependencies or unapproved package managers without explicit user permission.
 - Recommend the standard, battle-tested library in the implementation plan alongside a zero-dependency/stdlib alternative.
@@ -114,29 +122,34 @@ When a non-trivial capability is required that is standardly addressed by establ
 - Await explicit user decision before adding dependencies to project configurations.
 
 ### Dependency & Runtime Versioning
+
 When selecting libraries, frameworks, runtimes, or base images:
+
 - **Default to Latest Stable / LTS:** Select the newest generally available (GA) stable release as of the current date, favoring active LTS (Long-Term Support) versions for foundational runtimes and base images.
 - **Prohibit Pre-releases:** MUST NOT adopt `alpha`, `beta`, `rc`, `preview`, or `canary` releases unless explicitly requested by the user.
 - **Preserve Compatibility:** Existing peer dependencies and project invariants take precedence over latest major versions.
 - **Verify Registry State:** Use official CLI commands (e.g., `npm view <pkg> version`, `pip index versions <pkg>`) or documentation rather than relying on model training cutoff assumptions.
 
 ### In-Code Invariants
-MUST document non-obvious domain logic constraints, ordering dependencies, hardware/protocol quirks, and safety invariants as in-code comments using explicit invariant prefixes (e.g., `// INVARIANT: <rationale>` or `# INVARIANT: <rationale>`), explaining the architectural or domain *why* rather than restating the syntax.
+
+MUST document non-obvious domain logic constraints, ordering dependencies, hardware/protocol quirks, and safety invariants as in-code comments using explicit invariant prefixes (e.g., `// INVARIANT: <rationale>` or `# INVARIANT: <rationale>`), explaining the architectural or domain _why_ rather than restating the syntax.
 
 ## 7. Task Lifecycle & Numbering (`[XX.Y]`)
 
 Format: `[Epic].[Sequence]` with two-digit epics. Exactly **one** active task in `.agent/TASK.md`.
 
-| Prefix | Phase | Focus |
-| :---: | :--- | :--- |
-| **`00.x`** | Bootstrap & Setup | Stack selection, test harness setup, linters, types, MCPs, starter skills |
-| **`01.x`** | Foundation & Architecture | ADRs, core contracts, base infra, smoke tests |
-| **`02.x`–`89.x`** | Epics | Domain features |
-| **`90.x`** | Refactoring | Performance and technical debt |
-| **`99.x`** | Hardening & Release | Audit and release tag — human approval required |
+|      Prefix       | Phase                     | Focus                                                                     |
+| :---------------: | :------------------------ | :------------------------------------------------------------------------ |
+|    **`00.x`**     | Bootstrap & Setup         | Stack selection, test harness setup, linters, types, MCPs, starter skills |
+|    **`01.x`**     | Foundation & Architecture | ADRs, core contracts, base infra, smoke tests                             |
+| **`02.x`–`89.x`** | Epics                     | Domain features                                                           |
+|    **`90.x`**     | Refactoring               | Performance and technical debt                                            |
+|    **`99.x`**     | Hardening & Release       | Audit and release tag — human approval required                           |
 
 ### Post-Release Hygiene (`vX.Y.Z`)
+
 Triggered exclusively by human instruction to tag a release:
+
 1. **Archive:** Move completed task log from `TASK.md` to `ARCHIVE.md` under `## [vX.Y.Z] - YYYY-MM-DD`.
 2. **Consolidate:** Promote definitive architectural decisions to `docs/adr/decisions.md`; prune ephemeral scratch notes in `.agent/NOTES.md` preserving only active contracts.
 3. **Perimeter:** Sync `.env.example`, and `README.md` (following `readme-standard`, for the target maturity stage) to the release tag.
@@ -145,34 +158,33 @@ Triggered exclusively by human instruction to tag a release:
 ## 8. Stack, Skills & Validation Contracts
 
 ### Stack
-- **OS / shell:** `[Bash / PowerShell / Zsh]` — use this syntax in terminal commands.
-- **Architecture:** `[modular monolith / microservices / event-driven]`.
-- **Modules:** specify language, official package manager, frameworks, and linter per module.
-- **Persistence / queues:** `[PostgreSQL / Redis / …]`.
 
-### Docker
-Allowed: `up -d`, `logs`, `build <svc>`, `restart`, `exec`, `down` (without `-v`). Prohibit `down -v`, `system prune`, `builder prune`, or `volume rm`.
+- **OS / shell:** `Bash` (Linux/macOS) / `PowerShell` (Windows) — target cross-platform Chrome MV3 & Firefox MV3 in Phase 1; Tauri v2 in Phase 2.
+- **Architecture:** Hexagonal frontend (`src/core/` domain & ports, `src/ui/` Svelte 5 components, `src/adapters/extension/` browser adapter, `entrypoints/` WXT MV3 entrypoints).
+- **Modules:** TypeScript (strict), Svelte `>= 5.29` (forced Runes mode), Tailwind CSS v4, `bits-ui`, `@lucide/svelte`, WXT (`wxt` + `@wxt-dev/module-svelte`), `pnpm`, ESLint, Prettier, Vitest + `@testing-library/svelte`.
+- **Persistence:** `WorkspaceSnapshotV1` via `StorageAdapter` (`chrome.storage.local` in Phase 1; local JSON/SQLite in Phase 2).
 
 ### MCP (Model Context Protocol)
-List project MCP servers or state `none`. Direct mutation in staging/production via MCP is prohibited without explicit user consent. NEVER log auth tokens.
+
+`none` (optional `t3-code` preview tools for UI checks when running in T3 Code).
 
 ### Skills
+
 Read `.agent/skills/<name>/SKILL.md` when a task matches the skill domain.
 
-| Skill | Trigger |
-| :--- | :--- |
-| `doop-canvas` | Creating new screens or structural layout changes requiring visual alignment (never for pure backend changes or trivial 1-line fixes) |
-| `[skill-name]` | [Workflow trigger and scope (e.g., domain mutations, external sync)] |
+| Skill               | Trigger                                                                        |
+| :------------------ | :----------------------------------------------------------------------------- |
+| `svelte-dev`        | Authoring or refactoring Svelte 5 components, runes, or Vitest component tests |
+| `stack-decisions`   | Adding dependencies, changing build/runtime tools, or auditing manifests       |
+| `interface-testing` | Verifying UI layout and interactive flows                                      |
 
 ### Validation Commands
-Per service:
-- Sync dependencies: `[npm install | poetry install | cargo fetch | go mod download]`
-- Run tests: `[npm test | pytest | cargo test | go test ./...]` (Exit code MUST be 0)
-- Lint / format: `[npm run lint | ruff check | cargo clippy | golangci-lint run]` (Exit code MUST be 0)
-- Typecheck: `[npm run typecheck | mypy | tsc --noEmit]` (Exit code MUST be 0)
-- Build: `[npm run build | cargo build | go build]` (Exit code MUST be 0)
 
-During **Phase 00.1 (Bootstrap & Setup)**, configure the official, reproducible test harness and validation commands (e.g., `npm test` via `"test": "node --test"` or `"test": "vitest run"` in `package.json`, `pytest`, `cargo test`, or `go test ./...`). Adding new dependencies REQUIRES user approval.
+- Sync dependencies: `pnpm install` (Exit code MUST be 0)
+- Run tests: `pnpm test` (`vitest run`, Exit code MUST be 0)
+- Lint / format: `pnpm run lint` (`prettier --check . && eslint .`, Exit code MUST be 0)
+- Typecheck: `pnpm run check` (`svelte-check --fail-on-warnings && tsc --noEmit`, Exit code MUST be 0)
+- Build: `pnpm run build` (`wxt build`, Exit code MUST be 0)
 
 ## 9. Git & Commit Standards
 
@@ -193,6 +205,7 @@ During **Phase 00.1 (Bootstrap & Setup)**, configure the official, reproducible 
 Functions SHOULD remain concise (heuristic ≤ 50 lines of code; ~80 lines acceptable for linear DTO, query, or config mapping; refactor when > 100 lines or > 2–3 levels of indentation using early returns and guard clauses) with low cognitive complexity. Purely declarative constructs are exempt from arbitrary line limits. All errors MUST be handled explicitly with structured exceptions or result types.
 
 ### Code Structure
+
 ```typescript
 // BAD: Deeply nested indentation and tangled logic
 function processOrder(order: Order) {
@@ -207,37 +220,41 @@ function processOrder(order: Order) {
 
 // GOOD: Guard clauses, flat indentation, and early exit
 function processOrder(order: Order) {
-  if (!order.isValid) throw new ValidationError("Invalid order");
-  if (!order.hasItems) throw new EmptyOrderError("Order has no items");
-  if (!order.isPaid) throw new PaymentRequiredError("Order unpaid");
+  if (!order.isValid) throw new ValidationError('Invalid order');
+  if (!order.hasItems) throw new EmptyOrderError('Order has no items');
+  if (!order.isPaid) throw new PaymentRequiredError('Order unpaid');
 
   return ship(order);
 }
 ```
 
 ### Architectural Separation
+
 ```typescript
 // BAD: Loose typing and business logic inside route handler
-app.post("/users", async (req: any, res: any) => {
-  const hash = crypto.createHash("sha256").update(req.body.password).digest("hex");
-  await db.query("INSERT INTO users VALUES ($1)", [hash]);
-  res.send({ status: "ok" });
+app.post('/users', async (req: any, res: any) => {
+  const hash = crypto.createHash('sha256').update(req.body.password).digest('hex');
+  await db.query('INSERT INTO users VALUES ($1)', [hash]);
+  res.send({ status: 'ok' });
 });
 
 // GOOD: Strictly typed contract and delegated service call
-app.post("/users", async (req: Request<CreateUserDto>, res: Response<UserResponse>) => {
+app.post('/users', async (req: Request<CreateUserDto>, res: Response<UserResponse>) => {
   const user = await userService.create(req.body);
   res.status(201).json(user);
 });
 ```
 
 ### Test Harness Configuration
+
 ```typescript
 // BAD: Inlining ad-hoc bundlers/eval or custom test runners to bypass a missing test harness
 import esbuild from 'esbuild';
 const code = fs.readFileSync('src/service.ts', 'utf8');
 const transformed = esbuild.transformSync(code, { loader: 'ts' });
-const mod = await import(`data:text/javascript;base64,${Buffer.from(transformed.code).toString('base64')}`);
+const mod = await import(
+  `data:text/javascript;base64,${Buffer.from(transformed.code).toString('base64')}`
+);
 
 // GOOD: Canonical test harness configured for the chosen stack in Phase 00.1 and executed directly
 // Node: package.json { "scripts": { "test": "node --test" } } -> npm test
@@ -249,6 +266,7 @@ import assert from 'node:assert/strict';
 ```
 
 ### In-Code Invariants
+
 ```typescript
 // BAD: Restating trivial syntax or omitting critical non-obvious constraints
 // Wait for sync then lock
@@ -262,6 +280,7 @@ await lockResources();
 ```
 
 ### Commit Messages
+
 ```markdown
 // BAD: Appending AI/agent attribution trailers to commit messages or PR descriptions
 git commit -m "feat(auth): add session refresh" -m "Co-Authored-By: <Agent> <noreply@example.com>"
@@ -272,17 +291,22 @@ git commit -m "feat(auth): add session refresh"
 ```
 
 ### Task Tracking (Tier 1 vs Tier 2)
+
 ```markdown
 // BAD: Orchestration ceremony inside the interactive checklist
+
 ### [08.2] Add deals schema
+
 - Status: APPROVED | Type: code | Read: .agent/scratch/specs/08-02.md | Paths: prisma/schema.prisma | Verify: npm test
 
 // GOOD: Lean Tier 1 checklist; micro-contract (files_read / files_edit / verify) lives in .harness/queue/08-02.yaml for dev-harness
+
 ### [08.2] Add deals schema
+
 Objective: persist deals with a versioned migration.
+
 - [ ] Add `Deal` model and migration
 - [ ] Add repository tests (`npm test` exits 0)
 ```
 
 ---
-

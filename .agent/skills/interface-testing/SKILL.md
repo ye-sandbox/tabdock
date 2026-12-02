@@ -10,6 +10,7 @@ Ensures deterministic, environment-aware verification of graphical and web user 
 ## 1. Architectural Overview & Dual-Runtime Model
 
 Agents operating across `ye-sandbox` execute in heterogeneous runtimes:
+
 1. **Interactive T3 Code Environment:** Equipped with specialized preview and device Model Context Protocol (MCP) servers (`preview_*`, `device_*`, `html_*`).
 2. **Headless CLI / CI Environment:** Standard terminal shells, GitHub Actions runners, or background container sandboxes lacking GUI servers.
 
@@ -82,6 +83,7 @@ When verifying web applications, pages, or components inside T3 Code:
 ### Mobile & Device Protocol
 
 When testing mobile interfaces or Android emulators:
+
 1. Enumerate available targets via `device_list`.
 2. Open target emulator session using `device_open`.
 3. Capture screen rendering with `device_screenshot`.
@@ -127,10 +129,10 @@ When interactive MCP tools are not available (e.g. Linux workstation shell, SSH,
 
 ## 5. Invariants & Anti-Patterns
 
-| Anti-Pattern | Violation Class | Correct Pattern |
-| :--- | :--- | :--- |
-| Calling `preview_open` during headless CI | `[P1]` Runtime Hang | Probe capabilities; execute `npm run build` and headless tests. |
-| Using `preview_open` to read web docs | `[P1]` Resource Waste (Inv 7.2) | Use headless `read_url_content` or `search_web`. |
-| Leaving preview tabs open at task end | `[P1]` Leakage (Inv 7.3) | Always execute `preview_close` prior to marking task complete. |
-| Blocking foreground with `npm run dev` | `[P2]` Process Deadlock | Use background tasks with readiness polling and clean termination traps. |
-| Clicking coordinates without snapshot | `[P2]` Flaky Interaction | Call `preview_snapshot` first and use semantic element locators. |
+| Anti-Pattern                              | Violation Class                 | Correct Pattern                                                          |
+| :---------------------------------------- | :------------------------------ | :----------------------------------------------------------------------- |
+| Calling `preview_open` during headless CI | `[P1]` Runtime Hang             | Probe capabilities; execute `npm run build` and headless tests.          |
+| Using `preview_open` to read web docs     | `[P1]` Resource Waste (Inv 7.2) | Use headless `read_url_content` or `search_web`.                         |
+| Leaving preview tabs open at task end     | `[P1]` Leakage (Inv 7.3)        | Always execute `preview_close` prior to marking task complete.           |
+| Blocking foreground with `npm run dev`    | `[P2]` Process Deadlock         | Use background tasks with readiness polling and clean termination traps. |
+| Clicking coordinates without snapshot     | `[P2]` Flaky Interaction        | Call `preview_snapshot` first and use semantic element locators.         |

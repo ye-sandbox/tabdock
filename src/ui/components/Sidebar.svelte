@@ -1,0 +1,170 @@
+<script lang="ts">
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Layers from '@lucide/svelte/icons/layers';
+  import Moon from '@lucide/svelte/icons/moon';
+  import Pin from '@lucide/svelte/icons/pin';
+  import Plus from '@lucide/svelte/icons/plus';
+  import Search from '@lucide/svelte/icons/search';
+  import Settings from '@lucide/svelte/icons/settings';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import type { ServiceItem } from '../../core/types';
+  import { getTabDockStore } from '../../core/workspace.svelte';
+
+  const store = getTabDockStore();
+
+  function servicesForGroup(groupId: string): ServiceItem[] {
+    return store.filteredServices.filter((svc) => svc.groupId === groupId);
+  }
+</script>
+
+<aside class="flex h-full w-72 shrink-0 flex-col border-r border-border bg-card">
+  <header class="flex items-center justify-between border-b border-border px-4 py-3">
+    <div class="flex items-center gap-2">
+      <Layers class="size-5 text-primary" aria-hidden="true" />
+      <span class="text-sm font-semibold tracking-tight">TabDock</span>
+    </div>
+    <span
+      class="rounded bg-secondary px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground"
+    >
+      {store.liveCount} live
+    </span>
+  </header>
+
+  <div class="border-b border-border p-3">
+    <div class="relative flex items-center">
+      <Search
+        class="pointer-events-none absolute left-3 size-4 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <input
+        type="search"
+        bind:value={store.searchQuery}
+        placeholder="Filter services..."
+        aria-label="Filter services"
+        class="w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      />
+    </div>
+  </div>
+
+  <nav class="flex-1 overflow-y-auto p-2" aria-label="Services">
+    {#each store.groups as group (group.id)}
+      {@const groupServices = servicesForGroup(group.id)}
+      <section class="mb-3">
+        <button
+          type="button"
+          onclick={() => store.toggleGroupCollapsed(group.id)}
+          class="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground hover:bg-secondary"
+        >
+          <span class="flex items-center gap-1">
+            {#if group.collapsed}
+              <ChevronRight class="size-3" aria-hidden="true" />
+            {:else}
+              <ChevronDown class="size-3" aria-hidden="true" />
+            {/if}
+            {group.name}
+          </span>
+          <span class="font-mono tabular-nums">{groupServices.length}</span>
+        </button>
+
+        {#if !group.collapsed}
+          <ul class="mt-1 flex flex-col gap-1">
+            {#each groupServices as svc (svc.id)}
+              {@const isActive = store.activeServiceId === svc.id && store.stageMode === 'surface'}
+              {@const isLive = store.getSurfaceStatus(svc.id) === 'live'}
+              <li
+                class="group flex items-center gap-1 rounded-md px-2 py-2 transition-colors {isActive
+                  ? 'bg-secondary text-foreground'
+                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'}"
+              >
+                <button
+                  type="button"
+                  onclick={() => store.selectService(svc.id)}
+                  class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <span
+                    class="size-2 shrink-0 rounded-full {svc.openMode === 'tab'
+                      ? 'bg-muted-foreground'
+                      : isLive
+                        ? 'bg-success'
+                        : 'bg-border'}"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="truncate text-sm font-medium">{svc.name}</span>
+                </button>
+
+                <div class="flex shrink-0 items-center gap-1">
+                  {#if svc.openMode === 'embed'}
+                    <button
+                      type="button"
+                      aria-label={svc.pinned ? `Unpin ${svc.name}` : `Pin ${svc.name}`}
+                      onclick={() => store.togglePin(svc.id)}
+                      class="rounded p-1 hover:bg-background {svc.pinned
+                        ? 'text-warning'
+                        : 'text-muted-foreground opacity-0 group-hover:opacity-100'}"
+                    >
+                      <Pin class="size-3" aria-hidden="true" />
+                    </button>
+                  {:else}
+                    <ExternalLink class="size-3 text-muted-foreground" aria-hidden="true" />
+                  {/if}
+
+                  {#if isLive && !svc.pinned}
+                    <button
+                      type="button"
+                      aria-label={`Sleep ${svc.name}`}
+                      onclick={() => store.sleepService(svc.id)}
+                      class="rounded p-1 text-muted-foreground opacity-0 hover:bg-background group-hover:opacity-100"
+                    >
+                      <Moon class="size-3" aria-hidden="true" />
+                    </button>
+                  {/if}
+
+                  <button
+                    type="button"
+                    aria-label={`Delete ${svc.name}`}
+                    onclick={() => store.removeService(svc.id)}
+                    class="rounded p-1 text-muted-foreground opacity-0 hover:bg-background hover:text-destructive group-hover:opacity-100"
+                  >
+                    <Trash2 class="size-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/each}
+  </nav>
+
+  <footer class="flex flex-col gap-2 border-t border-border p-3">
+    <button
+      type="button"
+      onclick={() => store.setStageMode('add-service')}
+      class="flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+    >
+      <Plus class="size-4" aria-hidden="true" />
+      Add Service
+    </button>
+
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        onclick={() => store.sleepAllUnpinned()}
+        class="flex flex-1 items-center justify-center gap-1 rounded-md border border-border bg-background px-2 py-2 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <Moon class="size-3" aria-hidden="true" />
+        Sleep Idle
+      </button>
+      <button
+        type="button"
+        aria-label="Workspace settings"
+        onclick={() => store.setStageMode('settings')}
+        class="flex items-center justify-center rounded-md border border-border bg-background p-2 text-muted-foreground hover:text-foreground"
+      >
+        <Settings class="size-4" aria-hidden="true" />
+      </button>
+    </div>
+  </footer>
+</aside>
