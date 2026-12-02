@@ -22,7 +22,7 @@ Ensure `declarativeNetRequest` rules handle self-hosted LAN/HTTPS origins reliab
 | Task   | Title                                                               | Commit(s) | Date       |
 | ------ | ------------------------------------------------------------------- | --------- | ---------- |
 | [00.0] | Initial scaffolding (ADD greenfield)                                | `initial` | 2026-12-02 |
-| [00.1] | Project Bootstrap & Stack Setup (WXT + Svelte 5 + TS + Tailwind v4) | `pending` | 2026-12-02 |
+| [00.1] | Project Bootstrap & Stack Setup (WXT + Svelte 5 + TS + Tailwind v4) | `b64a719` | 2026-12-02 |
 
 ---
 
