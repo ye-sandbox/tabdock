@@ -51,9 +51,7 @@ Optimize context consumption via progressive disclosure:
 - **Default Context (Loaded on start):** Read `AGENTS.md`, `.agent/TASK.md`, and `.agent/NOTES.md` (Active Contracts only).
 - **Architectural Decisions (`docs/adr/decisions.md`):** Canonical progressive disclosure diary; MUST load when creating new services, researching historical trade-offs, or changing system boundaries. Prohibit separate `.agent/adr/` trees to prevent dual-source drift.
 - **Domain Skills (`.agent/skills/<name>/SKILL.md`):** Load only when the active task touches that skill's trigger.
-- **Visual Alignment (`.agent/skills/doop-canvas/SKILL.md`):** Load on-demand ONLY when creating new screens or making structural layout changes where visual alignment is needed (never for pure backend changes or trivial 1-line fixes).
 - **Hermetic Skills & Context Contract:** Procedural guidelines and skills must be self-contained within `.agent/skills/` or injected directly into the task dispatch prompt by the orchestrator. If a task references an external organizational skill not present in `.agent/skills/`, the agent must not wander the host filesystem; it should request the skill to be injected into the prompt or provisioned locally in `.agent/skills/`.
-- **Interface & UI Verification:** Read `.agent/INVARIANTS.md` (Invariant 7) and `.agent/skills/interface-testing/SKILL.md` on-demand exclusively for UI, preview, or frontend component tasks.
 - **Knowledge Base (`.agent/knowledge/`):** Load relevant atomic cards when diagnosing obscure platform errors, runtime gotchas, or adding known workarounds.
 
 ## 4. Mandatory Execution Protocol
@@ -71,9 +69,7 @@ Read `AGENTS.md`, `.agent/TASK.md`, and `.agent/NOTES.md` before editing any pro
   - Is investigatory, conversational, or read-only (e.g., questions, diff review, log checks).
 - **Plan-First Workflow (Tracked Roadmap Tasks):**
   Required for substantive architectural, feature, multi-file, or schema changes:
-  - **Plan approval:** Present an action plan detailing affected files and tests, await explicit user approval, then execute the active task's `- [ ]` checklist in `.agent/TASK.md`.
-  - **Tier 1 — Interactive (Default):** Lean `.agent/TASK.md` checklist (`- [ ]` atomic subtasks) validated by the canonical validation commands in Section 8. No `Status` state machine, `Type:`, `Read:`, `Paths:`, `[BATCH: Bx]`, or spec-anchor ceremony.
-  - **Tier 2 — Autonomous (`dev-harness` / Parallel Worktrees):** Strict micro-contracts (`files_read`, `files_edit`, `verify`) live inside `.harness/queue/<id>.{md,yaml}` or `harness:ready` GitHub Issues consumed by `dev-harness`, never in `.agent/TASK.md`. Lifecycle hooks in `.agent/hooks/` (`post-worktree-create`, `pre-verify`, `post-worktree-teardown`) apply to both tiers.
+  - Present an action plan detailing affected files and tests, await explicit user approval, then execute the active task's `- [ ]` checklist in `.agent/TASK.md`.
 
 ### Step 3: Falsifiable Definition of Done (DoD)
 
@@ -83,7 +79,6 @@ A task MUST NOT be marked complete until all checks pass:
 - [ ] Automated Tests: All unit and integration test suites exit with code 0 (`npm test`, `pytest`, `cargo test`, or `go test ./...`).
 - [ ] Linters: Linter and formatter checks exit with code 0.
 - [ ] Git Cleanliness: `git diff --check` exits with code 0.
-- [ ] Interface & UI Verification (if UI affected): Pass the adaptive protocol in `.agent/skills/interface-testing/SKILL.md` and Invariant 7 — interactive preview/device MCPs within T3 Code; non-blocking headless component/build validation outside T3 Code.
 - [ ] Documentation Perimeter: If CLI flags, `.env.example` variables, public ports, or validation commands changed, synchronize `README.md` per its maturity stage (and localized READMEs only if maintained — see `readme-standard` skill).
 - [ ] Knowledge Preservation: Document obscure platform/runtime gotchas or workarounds as an atomic card in `.agent/knowledge/` ONLY if describing an unexpected external tool/OS/runtime failure with reproducible symptoms. Local business logic, product features, and internal application rules MUST NOT be placed in knowledge cards.
 - [ ] Atomic Commit: Conventional Commits in Technical English (`feat(scope): ...`).
@@ -176,7 +171,6 @@ Read `.agent/skills/<name>/SKILL.md` when a task matches the skill domain.
 | :------------------ | :----------------------------------------------------------------------------- |
 | `svelte-dev`        | Authoring or refactoring Svelte 5 components, runes, or Vitest component tests |
 | `stack-decisions`   | Adding dependencies, changing build/runtime tools, or auditing manifests       |
-| `interface-testing` | Verifying UI layout and interactive flows                                      |
 
 ### Validation Commands
 
@@ -288,25 +282,6 @@ git commit -m "feat(auth): add session refresh" -m "Co-Authored-By: <Agent> <nor
 
 // GOOD: Clean commit message and PR description without attribution trailers
 git commit -m "feat(auth): add session refresh"
-```
-
-### Task Tracking (Tier 1 vs Tier 2)
-
-```markdown
-// BAD: Orchestration ceremony inside the interactive checklist
-
-### [08.2] Add deals schema
-
-- Status: APPROVED | Type: code | Read: .agent/scratch/specs/08-02.md | Paths: prisma/schema.prisma | Verify: npm test
-
-// GOOD: Lean Tier 1 checklist; micro-contract (files_read / files_edit / verify) lives in .harness/queue/08-02.yaml for dev-harness
-
-### [08.2] Add deals schema
-
-Objective: persist deals with a versioned migration.
-
-- [ ] Add `Deal` model and migration
-- [ ] Add repository tests (`npm test` exits 0)
 ```
 
 ---
