@@ -7,13 +7,13 @@
 
 ## Active Task
 
-### [02.1] Service Health Indicator & Keyboard Command Palette (`Ctrl+K`)
+### [03.1] Phase 2 Tauri v2 Desktop Shell (`WebviewBuilder` multi-webview adapter + `data_directory`/`data_store_identifier` isolation)
 
-Add optional reachability ping via the background worker and a keyboard command palette (`Ctrl+K`) for fast service switching and actions.
+Build the Phase 2 Tauri v2 desktop shell implementing `WorkspaceAdapters` and native child WebViews with per-service profile isolation.
 
-- [ ] Add background reachability check message/adapter and surface status indicator in `Sidebar.svelte`.
-- [ ] Add `Ctrl+K` command palette in `WorkspaceApp.svelte` (non-overlapping or stage-safe) to filter/switch services and trigger workspace actions.
-- [ ] Add unit and component tests for health status updates and keyboard command palette navigation.
+- [ ] Scaffold Tauri v2 desktop shell (`src-tauri/`) with multi-webview `WebviewBuilder` surface host.
+- [ ] Implement `data_directory` / `data_store_identifier` per-service session isolation and local persistence adapter.
+- [ ] Verify existing Svelte UI (`WorkspaceApp.svelte`) runs inside Tauri v2 without overlapping child WebViews.
 
 ---
 
@@ -25,13 +25,13 @@ Add optional reachability ping via the background worker and a keyboard command 
 | [00.1] | Project Bootstrap & Stack Setup (WXT + Svelte 5 + TS + Tailwind v4) | `b64a719` | 2026-12-02 |
 | [01.1] | Harden MV3 Header Unblocking & Origin Permissions                   | `0ece5a9` | 2026-12-07 |
 | [01.2] | Group Reordering, Service Edit View-in-Stage, and Idle Auto-Sleep   | `82ab6aa` | 2026-12-07 |
-| [01.3] | OneTab-Style Tab Capture & Workspace JSON Import/Export Polish      | `pending` | 2026-12-07 |
+| [01.3] | OneTab-Style Tab Capture & Workspace JSON Import/Export Polish      | `ae9a3ab` | 2026-12-07 |
+| [02.1] | Service Health Indicator & Keyboard Command Palette (`Ctrl+K`)      | `fc1d94f` | 2026-12-07 |
 
 ---
 
 ## Backlog (Upcoming, in priority order)
 
-- [ ] **[03.1]** Phase 2 Tauri v2 Desktop Shell (`WebviewBuilder` multi-webview adapter + `data_directory`/`data_store_identifier` isolation) — `[desktop]`
 - [ ] **[03.2]** Phase 2 Bitwarden / Vaultwarden CLI (`bw` / `rbw`) Rust bridge + active WebView autofill & TOTP copy — `[desktop]`
 
 ---
