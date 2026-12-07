@@ -24,7 +24,7 @@ _(No active task — all planned roadmap items are complete; ready for next mile
 | [03.1] | Phase 2 Tauri v2 Desktop Shell (`cargo check` deferred: no Rust)    | `045ebb0` | 2026-12-07 |
 | [03.2] | Workspace & Popup UI wired to `TabDockStore` & `TauriSurfaceHost`   | `bd29900` | 2026-12-07 |
 | [03.3] | Bitwarden / rbw Rust bridge, `VaultAdapter`, & `VaultPanel`         | `ae9a329` | 2026-12-07 |
-| [04.1] | Metrics & Telemetry Layer (Core + Adapters, JSONL + `sysinfo`)      | `pending` | 2026-12-07 |
+| [04.1] | Metrics & Telemetry Layer (Core + Adapters, JSONL + `sysinfo`)      | `69e7f87` | 2026-12-07 |
 
 ---
 
