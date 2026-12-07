@@ -1,5 +1,6 @@
 import type { WorkspaceAdapters } from '../../core/ports';
 import { ChromeFramePolicyAdapter } from './frame-policy';
+import { ChromeHealthCheckAdapter } from './health-check';
 import { ChromeStorageAdapter } from './storage';
 import { ChromeTabCaptureAdapter } from './tab-capture';
 
@@ -8,5 +9,6 @@ export function createExtensionAdapters(): WorkspaceAdapters {
     storage: new ChromeStorageAdapter(),
     framePolicy: new ChromeFramePolicyAdapter(),
     tabCapture: new ChromeTabCaptureAdapter(),
+    healthCheck: new ChromeHealthCheckAdapter(),
   };
 }

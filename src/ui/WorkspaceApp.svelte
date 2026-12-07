@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { WorkspaceAdapters } from '../core/ports';
   import { setTabDockStore } from '../core/workspace.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
   import ServiceForm from './components/ServiceForm.svelte';
   import SettingsPanel from './components/SettingsPanel.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -24,13 +25,25 @@
       }
     };
 
+    const handleGlobalKeydown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        store.toggleCommandPalette();
+      } else if (event.key === 'Escape' && store.stageMode === 'command-palette') {
+        event.preventDefault();
+        store.closeCommandPalette();
+      }
+    };
+
     window.addEventListener('pointerdown', handleActivity, { passive: true });
     window.addEventListener('keydown', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleGlobalKeydown);
 
     return () => {
       stopMonitor();
       window.removeEventListener('pointerdown', handleActivity);
       window.removeEventListener('keydown', handleActivity);
+      window.removeEventListener('keydown', handleGlobalKeydown);
     };
   });
 </script>
@@ -45,6 +58,10 @@
   {:else if store.stageMode === 'settings'}
     <div class="min-w-0 flex-1">
       <SettingsPanel />
+    </div>
+  {:else if store.stageMode === 'command-palette'}
+    <div class="min-w-0 flex-1">
+      <CommandPalette />
     </div>
   {:else}
     <SurfaceStage />

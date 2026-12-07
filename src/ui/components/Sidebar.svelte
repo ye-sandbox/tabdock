@@ -1,8 +1,10 @@
 <script lang="ts">
+  import Activity from '@lucide/svelte/icons/activity';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Command from '@lucide/svelte/icons/command';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Layers from '@lucide/svelte/icons/layers';
   import Moon from '@lucide/svelte/icons/moon';
@@ -55,18 +57,30 @@
   </header>
 
   <div class="border-b border-border p-3">
-    <div class="relative flex items-center">
-      <Search
-        class="pointer-events-none absolute left-3 size-4 text-muted-foreground"
-        aria-hidden="true"
-      />
-      <input
-        type="search"
-        bind:value={store.searchQuery}
-        placeholder="Filter services..."
-        aria-label="Filter services"
-        class="w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-      />
+    <div class="flex items-center gap-2">
+      <div class="relative flex flex-1 items-center">
+        <Search
+          class="pointer-events-none absolute left-3 size-4 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          bind:value={store.searchQuery}
+          placeholder="Filter services..."
+          aria-label="Filter services"
+          class="w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        />
+      </div>
+      <button
+        type="button"
+        aria-label="Open command palette"
+        title="Command Palette (Ctrl+K)"
+        onclick={() => store.openCommandPalette()}
+        class="flex shrink-0 items-center gap-1 rounded-md border border-border bg-background px-2 py-2 font-mono text-xs text-muted-foreground hover:text-foreground"
+      >
+        <Command class="size-3.5" aria-hidden="true" />
+        <span>K</span>
+      </button>
     </div>
   </div>
 
@@ -125,6 +139,7 @@
             {#each groupServices as svc (svc.id)}
               {@const isActive = store.activeServiceId === svc.id && store.stageMode === 'surface'}
               {@const isLive = store.getSurfaceStatus(svc.id) === 'live'}
+              {@const health = store.getServiceHealth(svc.id)}
               <li
                 class="group flex items-center gap-1 rounded-md px-2 py-2 transition-colors {isActive
                   ? 'bg-secondary text-foreground'
@@ -144,6 +159,35 @@
                     aria-hidden="true"
                   ></span>
                   <span class="truncate text-sm font-medium">{svc.name}</span>
+                  {#if health.status !== 'unknown'}
+                    <span
+                      role="status"
+                      aria-label={`${svc.name} health: ${health.status}`}
+                      title={health.status === 'reachable'
+                        ? health.latencyMs !== undefined
+                          ? `Reachable (${health.latencyMs} ms)`
+                          : 'Reachable'
+                        : health.status === 'checking'
+                          ? 'Checking reachability...'
+                          : health.error
+                            ? `Unreachable: ${health.error}`
+                            : 'Unreachable'}
+                      class="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] leading-none {health.status ===
+                      'reachable'
+                        ? 'bg-success/15 text-success'
+                        : health.status === 'checking'
+                          ? 'bg-warning/15 text-warning'
+                          : 'bg-destructive/15 text-destructive'}"
+                    >
+                      {health.status === 'reachable'
+                        ? health.latencyMs !== undefined
+                          ? `${health.latencyMs}ms`
+                          : 'up'
+                        : health.status === 'checking'
+                          ? '...'
+                          : 'down'}
+                    </span>
+                  {/if}
                 </button>
 
                 <div class="flex shrink-0 items-center gap-1">
@@ -217,6 +261,16 @@
       >
         <Moon class="size-3" aria-hidden="true" />
         Sleep Idle
+      </button>
+      <button
+        type="button"
+        aria-label="Check service health"
+        title="Check service health"
+        disabled={store.isCheckingHealth || store.services.length === 0}
+        onclick={() => store.checkAllServicesHealth()}
+        class="flex items-center justify-center rounded-md border border-border bg-background p-2 text-muted-foreground hover:text-foreground disabled:opacity-50"
+      >
+        <Activity class="size-4" aria-hidden="true" />
       </button>
       <button
         type="button"

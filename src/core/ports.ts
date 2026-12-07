@@ -23,8 +23,20 @@ export interface TabCaptureAdapter {
   focusOrOpenWorkspace(): Promise<void>;
 }
 
+export interface HealthCheckResult {
+  reachable: boolean;
+  checkedAt: string;
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface HealthCheckAdapter {
+  checkUrl(url: string): Promise<HealthCheckResult>;
+}
+
 export interface WorkspaceAdapters {
   storage: StorageAdapter;
   framePolicy: FramePolicyAdapter;
   tabCapture: TabCaptureAdapter;
+  healthCheck?: HealthCheckAdapter;
 }

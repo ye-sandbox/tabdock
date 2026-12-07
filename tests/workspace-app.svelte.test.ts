@@ -267,4 +267,86 @@ describe('WorkspaceApp', () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
     }
   });
+
+  it('displays service health indicators and switches services via Ctrl+K command palette', async () => {
+    const now = '2026-12-07T15:00:00.000Z';
+    const snapshot: WorkspaceSnapshotV1 = {
+      version: 1,
+      groups: [{ id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 }],
+      services: [
+        {
+          id: 'svc-grafana',
+          groupId: 'group-homelab',
+          name: 'Grafana',
+          url: 'http://192.168.1.10:3000/',
+          pinned: true,
+          openMode: 'embed',
+          sleepPolicy: 'never',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'svc-portainer',
+          groupId: 'group-homelab',
+          name: 'Portainer',
+          url: 'http://192.168.1.10:9000/',
+          pinned: false,
+          openMode: 'embed',
+          sleepPolicy: 'idle',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      activeServiceId: 'svc-grafana',
+      updatedAt: now,
+    };
+
+    const { adapters } = createTestAdapters(snapshot);
+    adapters.healthCheck = {
+      async checkUrl(url) {
+        if (url.includes('3000')) {
+          return {
+            reachable: true,
+            checkedAt: '2026-12-07T16:35:00.000Z',
+            latencyMs: 11,
+          };
+        }
+        return {
+          reachable: false,
+          checkedAt: '2026-12-07T16:35:00.000Z',
+          error: 'Timeout',
+        };
+      },
+    };
+
+    render(WorkspaceApp, { props: { adapters } });
+    await screen.findByTitle('Grafana');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Check service health' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Grafana health: reachable')).toBeTruthy();
+      expect(screen.getByLabelText('Portainer health: unreachable')).toBeTruthy();
+    });
+
+    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const paletteInput = await screen.findByLabelText('Command palette search');
+    await fireEvent.input(paletteInput, { target: { value: 'Portainer' } });
+    await fireEvent.keyDown(paletteInput, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Command palette search')).toBeNull();
+      expect(screen.getByTitle('Portainer')).toBeTruthy();
+    });
+
+    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const reopenedInput = await screen.findByLabelText('Command palette search');
+    await fireEvent.keyDown(reopenedInput, { key: 'ArrowDown' });
+    await fireEvent.keyDown(reopenedInput, { key: 'Escape' });
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Command palette search')).toBeNull();
+    });
+  });
 });

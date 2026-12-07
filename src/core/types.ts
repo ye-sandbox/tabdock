@@ -4,7 +4,16 @@ export type SleepPolicy = 'never' | 'idle';
 
 export type SurfaceStatus = 'sleeping' | 'live';
 
-export type StageMode = 'surface' | 'add-service' | 'edit-service' | 'settings';
+export type ServiceHealthStatus = 'unknown' | 'checking' | 'reachable' | 'unreachable';
+
+export interface ServiceHealthState {
+  status: ServiceHealthStatus;
+  checkedAt: string | null;
+  latencyMs?: number;
+  error?: string;
+}
+
+export type StageMode = 'surface' | 'add-service' | 'edit-service' | 'settings' | 'command-palette';
 
 export const DEFAULT_IDLE_SLEEP_MINUTES = 15;
 

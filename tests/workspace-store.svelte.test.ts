@@ -316,4 +316,63 @@ describe('TabDockStore', () => {
 
     cleanup();
   });
+
+  it('tracks service health status and toggles command palette stage safely', async () => {
+    const { adapters } = createMemoryAdapters();
+    adapters.healthCheck = {
+      async checkUrl(url) {
+        if (url.includes('3000')) {
+          return {
+            reachable: true,
+            checkedAt: '2026-12-07T16:35:00.000Z',
+            latencyMs: 14,
+          };
+        }
+        return {
+          reachable: false,
+          checkedAt: '2026-12-07T16:35:00.000Z',
+          error: 'Connection refused',
+        };
+      },
+    };
+
+    let cleanup!: () => void;
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+
+          const okSvc = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Grafana',
+            url: 'http://192.168.1.10:3000',
+          });
+          const downSvc = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Down App',
+            url: 'http://192.168.1.10:9999',
+          });
+
+          await store.checkAllServicesHealth();
+          flushSync();
+
+          expect(store.getServiceHealth(okSvc.id).status).toBe('reachable');
+          expect(store.getServiceHealth(okSvc.id).latencyMs).toBe(14);
+          expect(store.getServiceHealth(downSvc.id).status).toBe('unreachable');
+          expect(store.getServiceHealth(downSvc.id).error).toBe('Connection refused');
+
+          store.setStageMode('settings');
+          store.toggleCommandPalette();
+          expect(store.stageMode).toBe('command-palette');
+          store.closeCommandPalette();
+          expect(store.stageMode).toBe('settings');
+
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
 });

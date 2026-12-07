@@ -6,6 +6,7 @@ import {
   type CreateServiceInput,
   type OpenMode,
   type ServiceGroup,
+  type ServiceHealthState,
   type ServiceItem,
   type StageMode,
   type SurfaceStatus,
@@ -49,10 +50,12 @@ export class TabDockStore {
   idleSleepMinutes = $state<number>(DEFAULT_IDLE_SLEEP_MINUTES);
   loaded = $state(false);
   errorMessage = $state<string | null>(null);
+  healthByServiceId = $state<Record<string, ServiceHealthState>>({});
 
   private readonly adapters: WorkspaceAdapters;
   private lastActiveAtByServiceId: Record<string, number> = {};
   private idleTimerId: ReturnType<typeof setInterval> | null = null;
+  private stageModeBeforePalette: StageMode = 'surface';
 
   constructor(adapters: WorkspaceAdapters) {
     this.adapters = adapters;
@@ -82,8 +85,53 @@ export class TabDockStore {
 
   liveCount = $derived(this.mountedServices.length);
 
+  isCheckingHealth = $derived(
+    Object.values(this.healthByServiceId).some((entry) => entry.status === 'checking')
+  );
+
   getSurfaceStatus(serviceId: string): SurfaceStatus {
     return this.mountedIds.includes(serviceId) ? 'live' : 'sleeping';
+  }
+
+  getServiceHealth(serviceId: string): ServiceHealthState {
+    return this.healthByServiceId[serviceId] ?? { status: 'unknown', checkedAt: null };
+  }
+
+  async checkServiceHealth(serviceId: string): Promise<ServiceHealthState> {
+    const target = this.services.find((s) => s.id === serviceId);
+    if (!target || !this.adapters.healthCheck) {
+      return { status: 'unknown', checkedAt: null };
+    }
+
+    this.healthByServiceId = {
+      ...this.healthByServiceId,
+      [serviceId]: { status: 'checking', checkedAt: null },
+    };
+
+    try {
+      const result = await this.adapters.healthCheck.checkUrl(target.url);
+      const next: ServiceHealthState = {
+        status: result.reachable ? 'reachable' : 'unreachable',
+        checkedAt: result.checkedAt,
+        ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
+        ...(result.error !== undefined ? { error: result.error } : {}),
+      };
+      this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: next };
+      return next;
+    } catch (err) {
+      const next: ServiceHealthState = {
+        status: 'unreachable',
+        checkedAt: nowIso(),
+        error: err instanceof Error ? err.message : 'Health check failed',
+      };
+      this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: next };
+      return next;
+    }
+  }
+
+  async checkAllServicesHealth(): Promise<void> {
+    if (!this.adapters.healthCheck || this.services.length === 0) return;
+    await Promise.all(this.services.map((svc) => this.checkServiceHealth(svc.id)));
   }
 
   async load(): Promise<void> {
@@ -300,6 +348,11 @@ export class TabDockStore {
     this.services = this.services.filter((s) => s.id !== serviceId);
     this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
     delete this.lastActiveAtByServiceId[serviceId];
+    if (serviceId in this.healthByServiceId) {
+      const nextHealth = { ...this.healthByServiceId };
+      delete nextHealth[serviceId];
+      this.healthByServiceId = nextHealth;
+    }
     if (this.editingServiceId === serviceId) {
       this.editingServiceId = null;
       if (this.stageMode === 'edit-service') {
@@ -472,6 +525,28 @@ export class TabDockStore {
       this.editingServiceId = null;
     }
     this.stageMode = mode;
+  }
+
+  openCommandPalette(): void {
+    if (this.stageMode !== 'command-palette') {
+      this.stageModeBeforePalette = this.stageMode;
+      this.stageMode = 'command-palette';
+    }
+  }
+
+  closeCommandPalette(): void {
+    if (this.stageMode === 'command-palette') {
+      this.stageMode =
+        this.stageModeBeforePalette === 'command-palette' ? 'surface' : this.stageModeBeforePalette;
+    }
+  }
+
+  toggleCommandPalette(): void {
+    if (this.stageMode === 'command-palette') {
+      this.closeCommandPalette();
+    } else {
+      this.openCommandPalette();
+    }
   }
 
   exportSnapshotJson(): string {

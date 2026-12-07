@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkServiceReachability,
+  HEALTH_CHECK_MESSAGE_TYPE,
   registerBackgroundSyncListeners,
   syncFromStoredWorkspace,
 } from '../src/adapters/extension/background-sync';
 import { ChromeFramePolicyAdapter } from '../src/adapters/extension/frame-policy';
+import { ChromeHealthCheckAdapter } from '../src/adapters/extension/health-check';
 import { ChromeStorageAdapter, WORKSPACE_STORAGE_KEY } from '../src/adapters/extension/storage';
 import { ChromeTabCaptureAdapter } from '../src/adapters/extension/tab-capture';
 import type { WorkspaceSnapshotV1 } from '../src/core/types';
@@ -275,6 +278,93 @@ describe('extension adapters', () => {
 
       await adapter.closeTabs([1, 4]);
       expect(removeMock).toHaveBeenCalledWith([1, 4]);
+    });
+  });
+
+  describe('ChromeHealthCheckAdapter & background health check', () => {
+    it('reports reachable and unreachable URLs via checkServiceReachability', async () => {
+      const okFetch = vi.fn(async () => new Response(null, { status: 200 }));
+      const okResult = await checkServiceReachability('https://grafana.lan', okFetch);
+      expect(okResult.reachable).toBe(true);
+      expect(typeof okResult.latencyMs).toBe('number');
+
+      const failFetch = vi.fn(async () => {
+        throw new Error('ECONNREFUSED');
+      });
+      const failResult = await checkServiceReachability('http://192.168.1.99:9000', failFetch);
+      expect(failResult.reachable).toBe(false);
+      expect(failResult.error).toBe('ECONNREFUSED');
+
+      const invalidResult = await checkServiceReachability('ftp://example.com');
+      expect(invalidResult.reachable).toBe(false);
+      expect(invalidResult.error).toBe('Unsupported protocol');
+    });
+
+    it('handles health check messages in background listener and ChromeHealthCheckAdapter', async () => {
+      let messageCb:
+        | ((
+            message: unknown,
+            sender: chrome.runtime.MessageSender,
+            sendResponse: (response?: unknown) => void
+          ) => boolean | void)
+        | undefined;
+
+      const onHealthCheck = vi.fn(async (url: string) => ({
+        reachable: url.includes('grafana'),
+        checkedAt: '2026-12-07T16:30:00.000Z',
+        latencyMs: 12,
+      }));
+
+      registerBackgroundSyncListeners(
+        {
+          onInstalled: { addListener: vi.fn() },
+          onStartup: { addListener: vi.fn() },
+          onStorageChanged: { addListener: vi.fn() },
+          onMessage: {
+            addListener: (cb) => {
+              messageCb = cb;
+            },
+          },
+        },
+        vi.fn(async () => {}),
+        onHealthCheck
+      );
+
+      expect(messageCb?.({ type: 'unrelated' }, {} as chrome.runtime.MessageSender, vi.fn())).toBe(
+        false
+      );
+
+      const sendResponse = vi.fn();
+      const keepOpen = messageCb?.(
+        { type: HEALTH_CHECK_MESSAGE_TYPE, url: 'https://grafana.lan/' },
+        {} as chrome.runtime.MessageSender,
+        sendResponse
+      );
+      expect(keepOpen).toBe(true);
+      await vi.waitFor(() => {
+        expect(sendResponse).toHaveBeenCalledWith({
+          reachable: true,
+          checkedAt: '2026-12-07T16:30:00.000Z',
+          latencyMs: 12,
+        });
+      });
+
+      const sendMessageMock = vi.fn(async () => ({
+        reachable: true,
+        checkedAt: '2026-12-07T16:30:00.000Z',
+        latencyMs: 8,
+      }));
+      vi.stubGlobal('chrome', {
+        runtime: { sendMessage: sendMessageMock },
+      });
+
+      const adapter = new ChromeHealthCheckAdapter();
+      const res = await adapter.checkUrl('https://grafana.lan/');
+      expect(sendMessageMock).toHaveBeenCalledWith({
+        type: HEALTH_CHECK_MESSAGE_TYPE,
+        url: 'https://grafana.lan/',
+      });
+      expect(res.reachable).toBe(true);
     });
   });
 });
