@@ -7,13 +7,13 @@
 
 ## Active Task
 
-### [03.2] Integrate externally generated UI into `WorkspaceApp.svelte` and `PopupApp.svelte` (wired to `TabDockStore`, Extension & `TauriSurfaceHostAdapter`)
+### [03.3] Phase 2 Bitwarden / Vaultwarden CLI (`bw` / `rbw`) Rust bridge + active WebView autofill & TOTP copy
 
-Wire the UI into `WorkspaceApp.svelte` and `PopupApp.svelte` using `TabDockStore`, Extension adapters, and `TauriSurfaceHostAdapter` while preserving the non-overlapping stage layout invariant.
+Implement the Tauri v2 Rust bridge for `bw` / `rbw` CLI credential lookup and TOTP copy/autofill for the active service WebView.
 
-- [ ] Integrate UI layout and components into `WorkspaceApp.svelte` and `PopupApp.svelte`.
-- [ ] Wire `TabDockStore`, Extension adapters, and `TauriSurfaceHostAdapter` bounds/lifecycle.
-- [ ] Verify `pnpm test`, `pnpm run check`, `pnpm run lint`, `pnpm run build`, and `pnpm run build:tauri-frontend`.
+- [ ] Implement Rust IPC commands (`src-tauri/`) for `bw` / `rbw` status, search, credential fetch, and TOTP copy.
+- [ ] Add `VaultAdapter` port (`src/core/ports.ts`) and Tauri adapter (`src/adapters/tauri/`).
+- [ ] Wire vault credential lookup / TOTP copy into `WorkspaceApp.svelte` without overlapping child WebViews, with Vitest coverage.
 
 ---
 
@@ -28,12 +28,13 @@ Wire the UI into `WorkspaceApp.svelte` and `PopupApp.svelte` using `TabDockStore
 | [01.3] | OneTab-Style Tab Capture & Workspace JSON Import/Export Polish      | `ae9a3ab` | 2026-12-07 |
 | [02.1] | Service Health Indicator & Keyboard Command Palette (`Ctrl+K`)      | `fc1d94f` | 2026-12-07 |
 | [03.1] | Phase 2 Tauri v2 Desktop Shell (`cargo check` deferred: no Rust)    | `045ebb0` | 2026-12-07 |
+| [03.2] | Workspace & Popup UI wired to `TabDockStore` & `TauriSurfaceHost`   | `bd29900` | 2026-12-07 |
 
 ---
 
 ## Backlog (Upcoming, in priority order)
 
-- [ ] **[03.3]** Phase 2 Bitwarden / Vaultwarden CLI (`bw` / `rbw`) Rust bridge + active WebView autofill & TOTP copy — `[desktop]`
+_(No remaining backlog tasks — ready for next milestone or release wrap-up.)_
 
 ---
 
