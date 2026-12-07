@@ -7,13 +7,13 @@
 
 ## Active Task
 
-### [03.1] Phase 2 Tauri v2 Desktop Shell (`WebviewBuilder` multi-webview adapter + `data_directory`/`data_store_identifier` isolation)
+### [03.2] Integrate externally generated UI into `WorkspaceApp.svelte` and `PopupApp.svelte` (wired to `TabDockStore`, Extension & `TauriSurfaceHostAdapter`)
 
-Build the Phase 2 Tauri v2 desktop shell implementing `WorkspaceAdapters` and native child WebViews with per-service profile isolation.
+Wire the UI into `WorkspaceApp.svelte` and `PopupApp.svelte` using `TabDockStore`, Extension adapters, and `TauriSurfaceHostAdapter` while preserving the non-overlapping stage layout invariant.
 
-- [ ] Scaffold Tauri v2 desktop shell (`src-tauri/`) with multi-webview `WebviewBuilder` surface host.
-- [ ] Implement `data_directory` / `data_store_identifier` per-service session isolation and local persistence adapter.
-- [ ] Verify existing Svelte UI (`WorkspaceApp.svelte`) runs inside Tauri v2 without overlapping child WebViews.
+- [ ] Integrate UI layout and components into `WorkspaceApp.svelte` and `PopupApp.svelte`.
+- [ ] Wire `TabDockStore`, Extension adapters, and `TauriSurfaceHostAdapter` bounds/lifecycle.
+- [ ] Verify `pnpm test`, `pnpm run check`, `pnpm run lint`, `pnpm run build`, and `pnpm run build:tauri-frontend`.
 
 ---
 
@@ -27,12 +27,13 @@ Build the Phase 2 Tauri v2 desktop shell implementing `WorkspaceAdapters` and na
 | [01.2] | Group Reordering, Service Edit View-in-Stage, and Idle Auto-Sleep   | `82ab6aa` | 2026-12-07 |
 | [01.3] | OneTab-Style Tab Capture & Workspace JSON Import/Export Polish      | `ae9a3ab` | 2026-12-07 |
 | [02.1] | Service Health Indicator & Keyboard Command Palette (`Ctrl+K`)      | `fc1d94f` | 2026-12-07 |
+| [03.1] | Phase 2 Tauri v2 Desktop Shell (`cargo check` deferred: no Rust)    | `045ebb0` | 2026-12-07 |
 
 ---
 
 ## Backlog (Upcoming, in priority order)
 
-- [ ] **[03.2]** Phase 2 Bitwarden / Vaultwarden CLI (`bw` / `rbw`) Rust bridge + active WebView autofill & TOTP copy — `[desktop]`
+- [ ] **[03.3]** Phase 2 Bitwarden / Vaultwarden CLI (`bw` / `rbw`) Rust bridge + active WebView autofill & TOTP copy — `[desktop]`
 
 ---
 
