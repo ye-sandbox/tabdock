@@ -7,6 +7,7 @@
   import SettingsPanel from './components/SettingsPanel.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import SurfaceStage from './components/SurfaceStage.svelte';
+  import VaultPanel from './components/VaultPanel.svelte';
 
   type Props = {
     adapters: WorkspaceAdapters;
@@ -98,6 +99,7 @@
 
 <main class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
   <Sidebar
+    hasVault={Boolean(adapters.vault)}
     onSleepService={handleSleepService}
     onSleepAllUnpinned={handleSleepAllUnpinned}
     onRemoveService={handleRemoveService}
@@ -110,8 +112,13 @@
       <ServiceForm />
     {:else if store.stageMode === 'settings'}
       <SettingsPanel tabCapture={adapters.tabCapture} />
+    {:else if store.stageMode === 'vault' && adapters.vault}
+      <VaultPanel vault={adapters.vault} />
     {:else if store.stageMode === 'command-palette'}
-      <CommandPalette onSleepAllUnpinned={handleSleepAllUnpinned} />
+      <CommandPalette
+        hasVault={Boolean(adapters.vault)}
+        onSleepAllUnpinned={handleSleepAllUnpinned}
+      />
     {/if}
   </div>
 </main>

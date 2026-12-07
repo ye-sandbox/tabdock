@@ -6,6 +6,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 
+mod vault;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceBounds {
@@ -33,7 +35,7 @@ fn workspace_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("workspace.json"))
 }
 
-fn service_webview_label(service_id: &str) -> String {
+pub(crate) fn service_webview_label(service_id: &str) -> String {
     let sanitized: String = service_id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
@@ -259,6 +261,7 @@ fn close_service_webview(app: AppHandle, service_id: String) -> Result<(), Strin
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(vault::VaultState::default())
         .invoke_handler(tauri::generate_handler![
             load_workspace,
             save_workspace,
@@ -269,6 +272,12 @@ pub fn run() {
             focus_service_webview,
             hide_service_webview,
             close_service_webview,
+            vault::vault_status,
+            vault::vault_unlock,
+            vault::vault_lock,
+            vault::vault_search,
+            vault::vault_copy_totp,
+            vault::vault_autofill_service,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TabDock Tauri application");

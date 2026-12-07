@@ -13,7 +13,31 @@ export interface ServiceHealthState {
   error?: string;
 }
 
-export type StageMode = 'surface' | 'add-service' | 'edit-service' | 'settings' | 'command-palette';
+export type StageMode =
+  'surface' | 'add-service' | 'edit-service' | 'settings' | 'command-palette' | 'vault';
+
+export type VaultProvider = 'bw' | 'rbw' | 'none';
+
+export type VaultLockStatus = 'unavailable' | 'locked' | 'unlocked';
+
+export interface VaultStatus {
+  provider: VaultProvider;
+  status: VaultLockStatus;
+  message?: string;
+}
+
+export interface VaultItemSummary {
+  id: string;
+  name: string;
+  username?: string;
+  uris: string[];
+  hasTotp: boolean;
+}
+
+export interface VaultTotpResult {
+  copied: boolean;
+  expiresInSeconds?: number;
+}
 
 export const DEFAULT_IDLE_SLEEP_MINUTES = 15;
 

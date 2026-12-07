@@ -5,6 +5,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Command from '@lucide/svelte/icons/command';
+  import KeyRound from '@lucide/svelte/icons/key-round';
   import Moon from '@lucide/svelte/icons/moon';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
@@ -15,12 +16,13 @@
   import { getTabDockStore } from '../../core/workspace.svelte';
 
   type Props = {
+    hasVault?: boolean;
     onSleepService?: (serviceId: string) => void | Promise<void>;
     onSleepAllUnpinned?: () => void | Promise<void>;
     onRemoveService?: (serviceId: string) => void | Promise<void>;
   };
 
-  let { onSleepService, onSleepAllUnpinned, onRemoveService }: Props = $props();
+  let { hasVault = false, onSleepService, onSleepAllUnpinned, onRemoveService }: Props = $props();
   const store = getTabDockStore();
 
   let newGroupName = $state('');
@@ -88,6 +90,17 @@
       >
         <Command class="size-4" aria-hidden="true" />
       </button>
+      {#if hasVault}
+        <button
+          type="button"
+          aria-label="Vault Credentials"
+          title="Vault Credentials"
+          class="rounded-md p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+          onclick={() => store.setStageMode('vault')}
+        >
+          <KeyRound class="size-4" aria-hidden="true" />
+        </button>
+      {/if}
       <button
         type="button"
         aria-label="Workspace Settings"

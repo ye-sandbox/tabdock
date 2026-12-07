@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { SurfaceHostAdapter, WorkspaceAdapters } from '../src/core/ports';
+import type { SurfaceHostAdapter, VaultAdapter, WorkspaceAdapters } from '../src/core/ports';
 import type { WorkspaceSnapshotV1 } from '../src/core/types';
 import WorkspaceApp from '../src/ui/WorkspaceApp.svelte';
 
 function createTestAdapters(
   initialSnapshot: WorkspaceSnapshotV1 | null = null,
-  surfaceHost?: SurfaceHostAdapter
+  surfaceHost?: SurfaceHostAdapter,
+  vault?: VaultAdapter
 ): WorkspaceAdapters {
   let snapshot: WorkspaceSnapshotV1 | null = initialSnapshot;
 
@@ -34,6 +35,7 @@ function createTestAdapters(
       async focusOrOpenWorkspace() {},
     },
     ...(surfaceHost ? { surfaceHost } : {}),
+    ...(vault ? { vault } : {}),
   };
 }
 
@@ -152,6 +154,109 @@ describe('WorkspaceApp', () => {
       await waitFor(() => {
         expect(surfaceHost.closeSurface).toHaveBeenCalledWith('svc-grafana');
       });
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetRect;
+    }
+  });
+
+  it('opens VaultPanel without overlapping child WebView, copies TOTP, and autofills active service', async () => {
+    const now = '2026-12-07T15:00:00.000Z';
+    const surfaceHost: SurfaceHostAdapter = {
+      openSurface: vi.fn(async () => {}),
+      focusSurface: vi.fn(async () => {}),
+      hideSurface: vi.fn(async () => {}),
+      closeSurface: vi.fn(async () => {}),
+    };
+    const vault: VaultAdapter = {
+      getStatus: vi.fn(async () => ({ provider: 'bw', status: 'locked' }) as const),
+      unlock: vi.fn(async () => ({ provider: 'bw', status: 'unlocked' }) as const),
+      lock: vi.fn(async () => ({ provider: 'bw', status: 'locked' }) as const),
+      search: vi.fn(async () => [
+        {
+          id: 'item-grafana',
+          name: 'Grafana Login',
+          username: 'admin',
+          uris: ['https://grafana.lan/login'],
+          hasTotp: true,
+        },
+      ]),
+      copyTotp: vi.fn(async () => ({ copied: true, expiresInSeconds: 30 })),
+      autofillService: vi.fn(async () => {}),
+    };
+
+    const originalGetRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = () =>
+      ({
+        left: 288,
+        top: 0,
+        width: 992,
+        height: 840,
+        right: 1280,
+        bottom: 840,
+        x: 288,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    try {
+      const adapters = createTestAdapters(
+        {
+          version: 1,
+          groups: [{ id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 }],
+          services: [
+            {
+              id: 'svc-grafana',
+              groupId: 'group-homelab',
+              name: 'Grafana',
+              url: 'https://grafana.lan/',
+              pinned: false,
+              openMode: 'embed',
+              sleepPolicy: 'idle',
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+          activeServiceId: 'svc-grafana',
+          updatedAt: now,
+        },
+        surfaceHost,
+        vault
+      );
+
+      render(WorkspaceApp, { props: { adapters } });
+
+      await waitFor(() => {
+        expect(surfaceHost.openSurface).toHaveBeenCalledWith(
+          'svc-grafana',
+          'https://grafana.lan/',
+          expect.objectContaining({ width: 992, height: 840 })
+        );
+      });
+
+      // Opening Vault hides the active child WebView
+      await fireEvent.click(screen.getByRole('button', { name: 'Vault Credentials' }));
+      await waitFor(() => {
+        expect(surfaceHost.hideSurface).toHaveBeenCalledWith('svc-grafana');
+      });
+
+      const masterInput = await screen.findByLabelText('Master Password');
+      await fireEvent.input(masterInput, { target: { value: 'secret-pass' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Unlock Vault' }));
+
+      await screen.findByText('Grafana Login');
+      expect(vault.unlock).toHaveBeenCalledWith('secret-pass');
+      expect(vault.search).toHaveBeenCalledWith('grafana.lan', 'https://grafana.lan/');
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Copy TOTP' }));
+      await screen.findByText('TOTP for "Grafana Login" copied to clipboard.');
+      expect(vault.copyTotp).toHaveBeenCalledWith('item-grafana');
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Autofill Grafana' }));
+      await waitFor(() => {
+        expect(vault.autofillService).toHaveBeenCalledWith('svc-grafana', 'item-grafana');
+      });
+      // Returns to surface stage after autofill
+      await screen.findByText('Native WebView active for Grafana');
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalGetRect;
     }

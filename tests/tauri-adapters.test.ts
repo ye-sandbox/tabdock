@@ -96,4 +96,64 @@ describe('Tauri adapters', () => {
     expect(result?.reachable).toBe(false);
     expect(result?.error).toBe('Connection refused');
   });
+
+  it('forwards vault status, unlock, search, TOTP copy, autofill, and lock commands', async () => {
+    const { spy, invoker } = createMockInvoker(async (command) => {
+      if (command === 'vault_status') {
+        return { provider: 'bw', status: 'locked' };
+      }
+      if (command === 'vault_unlock') {
+        return { provider: 'bw', status: 'unlocked' };
+      }
+      if (command === 'vault_search') {
+        return [
+          {
+            id: 'item-1',
+            name: 'Grafana Admin',
+            username: 'admin',
+            uris: ['https://grafana.lan/login'],
+            hasTotp: true,
+          },
+        ];
+      }
+      if (command === 'vault_copy_totp') {
+        return { copied: true, expiresInSeconds: 30 };
+      }
+      if (command === 'vault_lock') {
+        return { provider: 'bw', status: 'locked' };
+      }
+      return undefined;
+    });
+
+    const adapters = createTauriAdapters(invoker);
+
+    expect(await adapters.vault.getStatus()).toEqual({ provider: 'bw', status: 'locked' });
+    expect(await adapters.vault.unlock('hunter2')).toEqual({
+      provider: 'bw',
+      status: 'unlocked',
+    });
+
+    const items = await adapters.vault.search('grafana', 'https://grafana.lan/');
+    expect(items).toHaveLength(1);
+    expect(items[0]?.username).toBe('admin');
+
+    expect(await adapters.vault.copyTotp('item-1')).toEqual({
+      copied: true,
+      expiresInSeconds: 30,
+    });
+
+    await adapters.vault.autofillService('svc-1', 'item-1');
+    expect(await adapters.vault.lock()).toEqual({ provider: 'bw', status: 'locked' });
+
+    expect(spy).toHaveBeenCalledWith('vault_unlock', { password: 'hunter2' });
+    expect(spy).toHaveBeenCalledWith('vault_search', {
+      query: 'grafana',
+      urlHint: 'https://grafana.lan/',
+    });
+    expect(spy).toHaveBeenCalledWith('vault_copy_totp', { itemId: 'item-1' });
+    expect(spy).toHaveBeenCalledWith('vault_autofill_service', {
+      serviceId: 'svc-1',
+      itemId: 'item-1',
+    });
+  });
 });

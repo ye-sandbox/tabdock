@@ -3,10 +3,11 @@
   import { getTabDockStore } from '../../core/workspace.svelte';
 
   type Props = {
+    hasVault?: boolean;
     onSleepAllUnpinned?: () => void | Promise<void>;
   };
 
-  let { onSleepAllUnpinned }: Props = $props();
+  let { hasVault = false, onSleepAllUnpinned }: Props = $props();
   const store = getTabDockStore();
 
   let query = $state('');
@@ -45,6 +46,16 @@
         detail: 'Idle auto-sleep, tab capture, JSON backup',
         run: () => store.setStageMode('settings'),
       },
+      ...(hasVault
+        ? [
+            {
+              id: 'act:vault',
+              label: 'Open Vault Credentials',
+              detail: 'Bitwarden / rbw autofill and TOTP copy',
+              run: () => store.setStageMode('vault'),
+            },
+          ]
+        : []),
       {
         id: 'act:sleep-unpinned',
         label: 'Sleep All Unpinned',

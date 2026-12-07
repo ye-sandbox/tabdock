@@ -5,9 +5,11 @@ import { defaultTauriInvoker, type TauriInvoker } from './ipc';
 import { TauriStorageAdapter } from './storage';
 import { TauriSurfaceHostAdapter } from './surface-host';
 import { TauriTabCaptureAdapter } from './tab-capture';
+import { TauriVaultAdapter } from './vault';
 
 export interface TauriWorkspaceAdapters extends WorkspaceAdapters {
   surfaceHost: TauriSurfaceHostAdapter;
+  vault: TauriVaultAdapter;
 }
 
 export function createTauriAdapters(
@@ -19,6 +21,7 @@ export function createTauriAdapters(
     tabCapture: new TauriTabCaptureAdapter(invoker),
     healthCheck: new TauriHealthCheckAdapter(invoker),
     surfaceHost: new TauriSurfaceHostAdapter(invoker),
+    vault: new TauriVaultAdapter(invoker),
   };
 }
 
@@ -28,6 +31,7 @@ export {
   TauriStorageAdapter,
   TauriSurfaceHostAdapter,
   TauriTabCaptureAdapter,
+  TauriVaultAdapter,
 };
 export type { TauriInvoker } from './ipc';
 export type { SurfaceBounds } from './surface-host';

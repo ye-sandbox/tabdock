@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshotV1 } from './types';
+import type { VaultItemSummary, VaultStatus, VaultTotpResult, WorkspaceSnapshotV1 } from './types';
 
 export interface StorageAdapter {
   load(): Promise<WorkspaceSnapshotV1 | null>;
@@ -48,10 +48,20 @@ export interface SurfaceHostAdapter {
   closeSurface(serviceId: string): Promise<void>;
 }
 
+export interface VaultAdapter {
+  getStatus(): Promise<VaultStatus>;
+  unlock(password: string): Promise<VaultStatus>;
+  lock(): Promise<VaultStatus>;
+  search(query: string, urlHint?: string): Promise<VaultItemSummary[]>;
+  copyTotp(itemId: string): Promise<VaultTotpResult>;
+  autofillService(serviceId: string, itemId: string): Promise<void>;
+}
+
 export interface WorkspaceAdapters {
   storage: StorageAdapter;
   framePolicy: FramePolicyAdapter;
   tabCapture: TabCaptureAdapter;
   healthCheck?: HealthCheckAdapter;
   surfaceHost?: SurfaceHostAdapter;
+  vault?: VaultAdapter;
 }
