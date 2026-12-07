@@ -10,12 +10,15 @@ export interface FramePolicyAdapter {
 }
 
 export interface CapturedTabInfo {
+  id?: number;
   title: string;
   url: string;
 }
 
 export interface TabCaptureAdapter {
   getActiveTab(): Promise<CapturedTabInfo | null>;
+  listWindowTabs(): Promise<CapturedTabInfo[]>;
+  closeTabs(tabIds: number[]): Promise<void>;
   openExternalTab(url: string): Promise<void>;
   focusOrOpenWorkspace(): Promise<void>;
 }

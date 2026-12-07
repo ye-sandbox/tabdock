@@ -27,6 +27,10 @@ function createMemoryAdapters() {
       async getActiveTab() {
         return null;
       },
+      async listWindowTabs() {
+        return [];
+      },
+      async closeTabs() {},
       async openExternalTab(url) {
         openedTabs.push(url);
       },
@@ -276,5 +280,40 @@ describe('TabDockStore', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('captures open window tabs into a new or existing group without mounting them all live', async () => {
+    const { adapters, getSyncedOrigins } = createMemoryAdapters();
+    let cleanup!: () => void;
+
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+
+          const res = await store.captureTabsToGroup({
+            newGroupName: 'Captured Session',
+            tabs: [
+              { id: 10, title: 'Grafana', url: 'https://grafana.lan' },
+              { id: 11, title: 'Grafana Dup', url: 'https://grafana.lan/' },
+              { id: 12, title: 'Invalid', url: 'javascript:alert(1)' },
+              { id: 13, title: 'Portainer', url: 'http://192.168.1.10:9000' },
+            ],
+          });
+
+          flushSync();
+          expect(res.group.name).toBe('Captured Session');
+          expect(res.added).toHaveLength(2);
+          expect(res.skippedCount).toBe(2);
+          expect(store.groups.some((g) => g.name === 'Captured Session')).toBe(true);
+          expect(store.liveCount).toBe(0);
+          expect(getSyncedOrigins()).toEqual(['https://grafana.lan/', 'http://192.168.1.10:9000/']);
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
   });
 });

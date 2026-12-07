@@ -5,6 +5,7 @@ import {
 } from '../src/adapters/extension/background-sync';
 import { ChromeFramePolicyAdapter } from '../src/adapters/extension/frame-policy';
 import { ChromeStorageAdapter, WORKSPACE_STORAGE_KEY } from '../src/adapters/extension/storage';
+import { ChromeTabCaptureAdapter } from '../src/adapters/extension/tab-capture';
 import type { WorkspaceSnapshotV1 } from '../src/core/types';
 
 function createSampleSnapshot(
@@ -241,6 +242,39 @@ describe('extension adapters', () => {
 
       storageChangedCb?.({ [WORKSPACE_STORAGE_KEY]: { oldValue: {} } }, 'local');
       expect(onSync).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('ChromeTabCaptureAdapter', () => {
+    it('lists unpinned http/https tabs in the current window and closes valid tab IDs', async () => {
+      const queryMock = vi.fn(async () => [
+        { id: 1, title: 'Grafana', url: 'https://grafana.lan/', pinned: false },
+        { id: 2, title: 'Pinned Mail', url: 'https://mail.lan/', pinned: true },
+        { id: 3, title: 'Extensions', url: 'chrome://extensions', pinned: false },
+        { id: 4, title: 'Portainer', url: 'http://192.168.1.10:9000/', pinned: false },
+      ]);
+      const removeMock = vi.fn(async () => {});
+
+      vi.stubGlobal('chrome', {
+        tabs: {
+          query: queryMock,
+          remove: removeMock,
+        },
+      });
+
+      const adapter = new ChromeTabCaptureAdapter();
+      const tabs = await adapter.listWindowTabs();
+      expect(queryMock).toHaveBeenCalledWith({ currentWindow: true });
+      expect(tabs).toEqual([
+        { id: 1, title: 'Grafana', url: 'https://grafana.lan/' },
+        { id: 4, title: 'Portainer', url: 'http://192.168.1.10:9000/' },
+      ]);
+
+      await adapter.closeTabs([]);
+      expect(removeMock).not.toHaveBeenCalled();
+
+      await adapter.closeTabs([1, 4]);
+      expect(removeMock).toHaveBeenCalledWith([1, 4]);
     });
   });
 });

@@ -24,6 +24,10 @@ function createTestAdapters(initialSnapshot: WorkspaceSnapshotV1 | null = null) 
       async getActiveTab() {
         return null;
       },
+      async listWindowTabs() {
+        return [];
+      },
+      async closeTabs() {},
       openExternalTab,
       async focusOrOpenWorkspace() {},
     },
@@ -192,5 +196,75 @@ describe('WorkspaceApp', () => {
     await fireEvent.change(select, { target: { value: '30' } });
 
     await screen.findByText('Unpinned surfaces will sleep after 30 minutes of inactivity.');
+  });
+
+  it('exports JSON backup, validates invalid JSON, and imports uploaded JSON files in settings', async () => {
+    const createObjectURL = vi.fn(() => 'blob:tabdock-test');
+    const revokeObjectURL = vi.fn();
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+
+    try {
+      const { adapters } = createTestAdapters();
+      render(WorkspaceApp, { props: { adapters } });
+
+      await screen.findByText('No active surface selected');
+      await fireEvent.click(screen.getByRole('button', { name: 'Workspace settings' }));
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:tabdock-test');
+      await screen.findByText('Snapshot exported and JSON backup file downloaded.');
+
+      const textarea = screen.getByLabelText('Workspace backup JSON') as HTMLTextAreaElement;
+      await fireEvent.input(textarea, { target: { value: '{not-valid-json' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Import JSON' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Invalid JSON syntax');
+
+      const now = '2026-12-07T15:00:00.000Z';
+      const validPayload: WorkspaceSnapshotV1 = {
+        version: 1,
+        groups: [{ id: 'group-imported', name: 'Imported Lab', collapsed: false, order: 0 }],
+        services: [
+          {
+            id: 'svc-imported',
+            groupId: 'group-imported',
+            name: 'Uptime Kuma',
+            url: 'http://192.168.1.30:3001/',
+            pinned: false,
+            openMode: 'embed',
+            sleepPolicy: 'idle',
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        activeServiceId: 'svc-imported',
+        updatedAt: now,
+      };
+
+      const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+      const file = new File([JSON.stringify(validPayload)], 'tabdock-backup.json', {
+        type: 'application/json',
+      });
+      Object.defineProperty(file, 'text', {
+        value: async () => JSON.stringify(validPayload),
+      });
+      Object.defineProperty(fileInput, 'files', {
+        value: [file],
+        configurable: true,
+      });
+      await fireEvent.change(fileInput);
+
+      await waitFor(() => {
+        expect(screen.getByTitle('Uptime Kuma')).toBeTruthy();
+      });
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 });

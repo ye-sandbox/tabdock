@@ -1,3 +1,12 @@
+import {
+  DEFAULT_IDLE_SLEEP_MINUTES,
+  type OpenMode,
+  type ServiceGroup,
+  type ServiceItem,
+  type SleepPolicy,
+  type WorkspaceSnapshotV1,
+} from './types';
+
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 
 export const DNR_RULE_ID_START = 1000;
@@ -88,4 +97,132 @@ export function buildFrameRuleSpecs(
       id: startId + idx,
       originPrefix: `${origin}/`,
     }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseGroupEntry(entry: unknown, index: number): ServiceGroup {
+  if (!isRecord(entry) || typeof entry.id !== 'string' || !entry.id.trim()) {
+    throw new Error(`Invalid backup: group at index ${index} is missing a valid "id".`);
+  }
+  if (typeof entry.name !== 'string' || !entry.name.trim()) {
+    throw new Error(`Invalid backup: group "${entry.id}" is missing a valid "name".`);
+  }
+  return {
+    id: entry.id.trim(),
+    name: entry.name.trim(),
+    collapsed: typeof entry.collapsed === 'boolean' ? entry.collapsed : false,
+    order: typeof entry.order === 'number' && Number.isFinite(entry.order) ? entry.order : index,
+  };
+}
+
+function parseServiceEntry(entry: unknown, index: number): ServiceItem {
+  if (!isRecord(entry) || typeof entry.id !== 'string' || !entry.id.trim()) {
+    throw new Error(`Invalid backup: service at index ${index} is missing a valid "id".`);
+  }
+  if (typeof entry.groupId !== 'string' || !entry.groupId.trim()) {
+    throw new Error(`Invalid backup: service "${entry.id}" is missing a valid "groupId".`);
+  }
+  if (typeof entry.name !== 'string' || !entry.name.trim()) {
+    throw new Error(`Invalid backup: service "${entry.id}" is missing a valid "name".`);
+  }
+  if (typeof entry.url !== 'string') {
+    throw new Error(`Invalid backup: service "${entry.name}" is missing a valid "url".`);
+  }
+
+  const normalizedUrl = normalizeServiceUrl(entry.url);
+  const openMode: OpenMode =
+    entry.openMode === undefined
+      ? 'embed'
+      : entry.openMode === 'embed' || entry.openMode === 'tab'
+        ? entry.openMode
+        : (() => {
+            throw new Error(`Invalid backup: service "${entry.name}" has unsupported openMode.`);
+          })();
+
+  const pinned = typeof entry.pinned === 'boolean' ? entry.pinned : false;
+  const sleepPolicy: SleepPolicy =
+    entry.sleepPolicy === 'never' || entry.sleepPolicy === 'idle'
+      ? entry.sleepPolicy
+      : pinned
+        ? 'never'
+        : 'idle';
+  const now = new Date().toISOString();
+  const notes =
+    typeof entry.notes === 'string' && entry.notes.trim() ? entry.notes.trim() : undefined;
+
+  return {
+    id: entry.id.trim(),
+    groupId: entry.groupId.trim(),
+    name: entry.name.trim(),
+    url: normalizedUrl,
+    pinned,
+    openMode,
+    sleepPolicy,
+    ...(notes ? { notes } : {}),
+    createdAt: typeof entry.createdAt === 'string' && entry.createdAt ? entry.createdAt : now,
+    updatedAt: typeof entry.updatedAt === 'string' && entry.updatedAt ? entry.updatedAt : now,
+  };
+}
+
+export function parseWorkspaceSnapshotJson(raw: string): WorkspaceSnapshotV1 {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Backup JSON cannot be empty.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error('Invalid JSON syntax. Please check the file or pasted text.');
+  }
+
+  if (!isRecord(parsed) || parsed.version !== 1) {
+    throw new Error('Unsupported backup format. Expected WorkspaceSnapshotV1 (version: 1).');
+  }
+
+  if (!Array.isArray(parsed.groups) || parsed.groups.length === 0) {
+    throw new Error('Invalid backup: "groups" must be a non-empty array.');
+  }
+  if (!Array.isArray(parsed.services)) {
+    throw new Error('Invalid backup: "services" must be an array.');
+  }
+
+  const groups = parsed.groups.map((entry, idx) => parseGroupEntry(entry, idx));
+  const services = parsed.services.map((entry, idx) => parseServiceEntry(entry, idx));
+
+  const idleSleepMinutes =
+    parsed.idleSleepMinutes === undefined
+      ? DEFAULT_IDLE_SLEEP_MINUTES
+      : typeof parsed.idleSleepMinutes === 'number' &&
+          Number.isFinite(parsed.idleSleepMinutes) &&
+          parsed.idleSleepMinutes >= 0
+        ? Math.floor(parsed.idleSleepMinutes)
+        : (() => {
+            throw new Error('Invalid backup: "idleSleepMinutes" must be a non-negative number.');
+          })();
+
+  const rawActiveId = parsed.activeServiceId;
+  if (rawActiveId !== undefined && rawActiveId !== null && typeof rawActiveId !== 'string') {
+    throw new Error('Invalid backup: "activeServiceId" must be a string or null.');
+  }
+  const activeServiceId =
+    typeof rawActiveId === 'string' && services.some((s) => s.id === rawActiveId)
+      ? rawActiveId
+      : null;
+
+  return {
+    version: 1,
+    groups,
+    services,
+    activeServiceId,
+    idleSleepMinutes,
+    updatedAt:
+      typeof parsed.updatedAt === 'string' && parsed.updatedAt
+        ? parsed.updatedAt
+        : new Date().toISOString(),
+  };
 }

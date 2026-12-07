@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte';
-import type { WorkspaceAdapters } from './ports';
-import { normalizeServiceUrl } from './rules';
+import type { CapturedTabInfo, WorkspaceAdapters } from './ports';
+import { normalizeServiceUrl, parseWorkspaceSnapshotJson } from './rules';
 import {
   DEFAULT_IDLE_SLEEP_MINUTES,
   type CreateServiceInput,
@@ -478,23 +478,104 @@ export class TabDockStore {
     return JSON.stringify(this.toSnapshot(), null, 2);
   }
 
-  async importSnapshotJson(raw: string): Promise<void> {
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      !parsed ||
-      typeof parsed !== 'object' ||
-      !('version' in parsed) ||
-      parsed.version !== 1 ||
-      !('groups' in parsed) ||
-      !Array.isArray(parsed.groups) ||
-      !('services' in parsed) ||
-      !Array.isArray(parsed.services)
-    ) {
-      throw new Error('Invalid TabDock backup JSON format.');
+  async captureTabsToGroup(options: {
+    groupId?: string;
+    newGroupName?: string;
+    tabs: CapturedTabInfo[];
+  }): Promise<{ group: ServiceGroup; added: ServiceItem[]; skippedCount: number }> {
+    this.errorMessage = null;
+    if (options.tabs.length === 0) {
+      throw new Error('No open tabs to capture.');
     }
-    this.applySnapshot(parsed as WorkspaceSnapshotV1);
+
+    const trimmedNewName = options.newGroupName?.trim();
+    let targetGroup: ServiceGroup | undefined;
+    let isNewGroup = false;
+
+    if (trimmedNewName) {
+      targetGroup = {
+        id: createId(),
+        name: trimmedNewName,
+        collapsed: false,
+        order: this.groups.length,
+      };
+      isNewGroup = true;
+    } else if (options.groupId) {
+      targetGroup = this.groups.find((g) => g.id === options.groupId);
+      if (!targetGroup) {
+        throw new Error('Target group not found.');
+      }
+    } else {
+      targetGroup = this.groups[0];
+      if (!targetGroup) {
+        targetGroup = {
+          id: createId(),
+          name: 'Captured Tabs',
+          collapsed: false,
+          order: 0,
+        };
+        isNewGroup = true;
+      }
+    }
+
+    const seenUrls: Record<string, true> = {};
+    for (const svc of this.services) {
+      if (svc.groupId === targetGroup.id) {
+        seenUrls[svc.url] = true;
+      }
+    }
+    const timestamp = nowIso();
+    const added: ServiceItem[] = [];
+    let skippedCount = 0;
+
+    for (const tab of options.tabs) {
+      let normalizedUrl: string;
+      try {
+        normalizedUrl = normalizeServiceUrl(tab.url);
+      } catch {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (seenUrls[normalizedUrl]) {
+        skippedCount += 1;
+        continue;
+      }
+
+      seenUrls[normalizedUrl] = true;
+      added.push({
+        id: createId(),
+        groupId: targetGroup.id,
+        name: tab.title.trim() || normalizedUrl,
+        url: normalizedUrl,
+        pinned: false,
+        openMode: 'embed',
+        sleepPolicy: 'idle',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    }
+
+    if (added.length > 0) {
+      if (isNewGroup) {
+        this.groups = [...this.groups, targetGroup];
+      }
+      this.services = [...this.services, ...added];
+      await this.persist(true);
+    }
+
+    return { group: targetGroup, added, skippedCount };
+  }
+
+  async importSnapshotJson(raw: string): Promise<{ groupCount: number; serviceCount: number }> {
+    const snapshot = parseWorkspaceSnapshotJson(raw);
+    this.applySnapshot(snapshot);
     this.stageMode = 'surface';
     await this.persist(true);
+    return {
+      groupCount: snapshot.groups.length,
+      serviceCount: snapshot.services.length,
+    };
   }
 }
 

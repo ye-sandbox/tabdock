@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Download from '@lucide/svelte/icons/download';
+  import FileUp from '@lucide/svelte/icons/file-up';
   import Upload from '@lucide/svelte/icons/upload';
   import { getTabDockStore } from '../../core/workspace.svelte';
 
@@ -8,6 +9,7 @@
 
   let backupJson = $state('');
   let statusMessage = $state<string | null>(null);
+  let errorMessage = $state<string | null>(null);
 
   const IDLE_OPTIONS = [
     { value: 0, label: 'Off (never auto-sleep)' },
@@ -20,24 +22,71 @@
   async function handleIdleChange(event: Event) {
     const target = event.currentTarget as HTMLSelectElement;
     await store.setIdleSleepMinutes(Number(target.value));
+    errorMessage = null;
     statusMessage =
       store.idleSleepMinutes === 0
         ? 'Idle auto-sleep disabled.'
         : `Unpinned surfaces will sleep after ${store.idleSleepMinutes} minutes of inactivity.`;
   }
 
+  function triggerJsonDownload(json: string): boolean {
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return false;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const objectUrl = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `tabdock-workspace-${dateStamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+    return true;
+  }
+
   function handleExport() {
+    errorMessage = null;
     backupJson = store.exportSnapshotJson();
-    statusMessage = 'Snapshot generated. Copy or save this JSON backup.';
+    const downloaded = triggerJsonDownload(backupJson);
+    statusMessage = downloaded
+      ? 'Snapshot exported and JSON backup file downloaded.'
+      : 'Snapshot generated. Copy or save this JSON backup.';
+  }
+
+  async function runImport(raw: string) {
+    errorMessage = null;
+    statusMessage = null;
+    if (!raw.trim()) {
+      errorMessage = 'Backup JSON cannot be empty.';
+      return;
+    }
+    try {
+      const summary = await store.importSnapshotJson(raw);
+      statusMessage = `Restored ${summary.serviceCount} services across ${summary.groupCount} groups.`;
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : 'Failed to import JSON.';
+    }
   }
 
   async function handleImport() {
-    if (!backupJson.trim()) return;
+    await runImport(backupJson);
+  }
+
+  async function handleFileUpload(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
     try {
-      await store.importSnapshotJson(backupJson);
-      statusMessage = 'Workspace snapshot restored.';
+      const text = await file.text();
+      backupJson = text;
+      await runImport(text);
     } catch (err) {
-      statusMessage = err instanceof Error ? err.message : 'Failed to import JSON.';
+      errorMessage = err instanceof Error ? err.message : 'Failed to read backup file.';
+    } finally {
+      input.value = '';
     }
   }
 </script>
@@ -102,7 +151,7 @@
         </label>
       </div>
 
-      <div class="mt-6 flex gap-2">
+      <div class="mt-6 flex flex-wrap gap-2">
         <button
           type="button"
           onclick={handleExport}
@@ -111,18 +160,34 @@
           <Download class="size-4" aria-hidden="true" />
           Export JSON
         </button>
+        <label
+          class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary px-3 py-2 text-sm hover:opacity-90"
+        >
+          <FileUp class="size-4" aria-hidden="true" />
+          <span>Upload JSON File</span>
+          <input
+            type="file"
+            accept=".json,application/json"
+            onchange={handleFileUpload}
+            class="sr-only"
+          />
+        </label>
         <button
           type="button"
           onclick={handleImport}
-          class="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          disabled={!backupJson.trim()}
+          class="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Upload class="size-4" aria-hidden="true" />
           Import JSON
         </button>
       </div>
 
+      {#if errorMessage}
+        <p role="alert" class="mt-3 text-sm text-destructive">{errorMessage}</p>
+      {/if}
       {#if statusMessage}
-        <p class="mt-3 text-sm text-primary">{statusMessage}</p>
+        <p role="status" class="mt-3 text-sm text-primary">{statusMessage}</p>
       {/if}
 
       <textarea

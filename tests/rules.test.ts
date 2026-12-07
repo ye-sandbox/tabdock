@@ -7,6 +7,7 @@ import {
   extractUniqueOrigins,
   isFrameBlockingHeader,
   normalizeServiceUrl,
+  parseWorkspaceSnapshotJson,
 } from '../src/core/rules';
 
 describe('rules', () => {
@@ -86,5 +87,49 @@ describe('rules', () => {
     expect(
       isFrameBlockingHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'")
     ).toBe(false);
+  });
+
+  it('validates and normalizes WorkspaceSnapshotV1 JSON backups', () => {
+    const valid = parseWorkspaceSnapshotJson(
+      JSON.stringify({
+        version: 1,
+        groups: [{ id: 'g1', name: 'Homelab', collapsed: false, order: 0 }],
+        services: [
+          {
+            id: 's1',
+            groupId: 'g1',
+            name: 'Grafana',
+            url: 'http://192.168.1.10:3000',
+            pinned: true,
+            openMode: 'embed',
+          },
+        ],
+        activeServiceId: 'missing-id',
+        idleSleepMinutes: 20,
+      })
+    );
+
+    expect(valid.activeServiceId).toBeNull();
+    expect(valid.idleSleepMinutes).toBe(20);
+    expect(valid.services[0]?.url).toBe('http://192.168.1.10:3000/');
+    expect(valid.services[0]?.sleepPolicy).toBe('never');
+
+    expect(() => parseWorkspaceSnapshotJson('   ')).toThrow('Backup JSON cannot be empty.');
+    expect(() => parseWorkspaceSnapshotJson('{bad')).toThrow('Invalid JSON syntax');
+    expect(() => parseWorkspaceSnapshotJson(JSON.stringify({ version: 2 }))).toThrow(
+      'Unsupported backup format'
+    );
+    expect(() =>
+      parseWorkspaceSnapshotJson(JSON.stringify({ version: 1, groups: [], services: [] }))
+    ).toThrow('"groups" must be a non-empty array');
+    expect(() =>
+      parseWorkspaceSnapshotJson(
+        JSON.stringify({
+          version: 1,
+          groups: [{ id: 'g1', name: 'Homelab' }],
+          services: [{ id: 's1', groupId: 'g1', name: 'Bad', url: 'ftp://files.lan/' }],
+        })
+      )
+    ).toThrow('Unsupported protocol');
   });
 });
