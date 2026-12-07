@@ -1,9 +1,12 @@
 <script lang="ts">
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Layers from '@lucide/svelte/icons/layers';
   import Moon from '@lucide/svelte/icons/moon';
+  import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
@@ -13,9 +16,28 @@
   import { getTabDockStore } from '../../core/workspace.svelte';
 
   const store = getTabDockStore();
+  let draggedGroupId = $state<string | null>(null);
 
   function servicesForGroup(groupId: string): ServiceItem[] {
     return store.filteredServices.filter((svc) => svc.groupId === groupId);
+  }
+
+  function handleGroupDragStart(event: DragEvent, groupId: string) {
+    draggedGroupId = groupId;
+    event.dataTransfer?.setData('text/plain', groupId);
+  }
+
+  function handleGroupDragOver(event: DragEvent) {
+    event.preventDefault();
+  }
+
+  async function handleGroupDrop(event: DragEvent, targetGroupId: string) {
+    event.preventDefault();
+    const sourceId = draggedGroupId ?? event.dataTransfer?.getData('text/plain') ?? null;
+    draggedGroupId = null;
+    if (sourceId && sourceId !== targetGroupId) {
+      await store.reorderGroups(sourceId, targetGroupId);
+    }
   }
 </script>
 
@@ -49,24 +71,54 @@
   </div>
 
   <nav class="flex-1 overflow-y-auto p-2" aria-label="Services">
-    {#each store.groups as group (group.id)}
+    {#each store.groups as group, groupIndex (group.id)}
       {@const groupServices = servicesForGroup(group.id)}
       <section class="mb-3">
-        <button
-          type="button"
-          onclick={() => store.toggleGroupCollapsed(group.id)}
-          class="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground hover:bg-secondary"
+        <div
+          role="group"
+          aria-label={`${group.name} group`}
+          draggable={true}
+          ondragstart={(e) => handleGroupDragStart(e, group.id)}
+          ondragover={handleGroupDragOver}
+          ondrop={(e) => handleGroupDrop(e, group.id)}
+          class="group/hdr flex w-full items-center justify-between gap-1 rounded-md px-2 py-1 text-xs font-medium uppercase tracking-wider text-muted-foreground hover:bg-secondary"
         >
-          <span class="flex items-center gap-1">
+          <button
+            type="button"
+            onclick={() => store.toggleGroupCollapsed(group.id)}
+            class="flex min-w-0 flex-1 items-center gap-1 text-left"
+          >
             {#if group.collapsed}
-              <ChevronRight class="size-3" aria-hidden="true" />
+              <ChevronRight class="size-3 shrink-0" aria-hidden="true" />
             {:else}
-              <ChevronDown class="size-3" aria-hidden="true" />
+              <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
             {/if}
-            {group.name}
-          </span>
-          <span class="font-mono tabular-nums">{groupServices.length}</span>
-        </button>
+            <span class="truncate">{group.name}</span>
+          </button>
+          <div class="flex shrink-0 items-center gap-0.5">
+            {#if groupIndex > 0}
+              <button
+                type="button"
+                aria-label={`Move ${group.name} up`}
+                onclick={() => store.moveGroup(group.id, 'up')}
+                class="rounded p-0.5 opacity-0 hover:bg-background group-hover/hdr:opacity-100 focus-visible:opacity-100"
+              >
+                <ArrowUp class="size-3" aria-hidden="true" />
+              </button>
+            {/if}
+            {#if groupIndex < store.groups.length - 1}
+              <button
+                type="button"
+                aria-label={`Move ${group.name} down`}
+                onclick={() => store.moveGroup(group.id, 'down')}
+                class="rounded p-0.5 opacity-0 hover:bg-background group-hover/hdr:opacity-100 focus-visible:opacity-100"
+              >
+                <ArrowDown class="size-3" aria-hidden="true" />
+              </button>
+            {/if}
+            <span class="ml-1 font-mono tabular-nums">{groupServices.length}</span>
+          </div>
+        </div>
 
         {#if !group.collapsed}
           <ul class="mt-1 flex flex-col gap-1">
@@ -123,9 +175,18 @@
 
                   <button
                     type="button"
+                    aria-label={`Edit ${svc.name}`}
+                    onclick={() => store.startEditService(svc.id)}
+                    class="rounded p-1 text-muted-foreground opacity-0 hover:bg-background hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                  >
+                    <Pencil class="size-3" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
                     aria-label={`Delete ${svc.name}`}
                     onclick={() => store.removeService(svc.id)}
-                    class="rounded p-1 text-muted-foreground opacity-0 hover:bg-background hover:text-destructive group-hover:opacity-100"
+                    class="rounded p-1 text-muted-foreground opacity-0 hover:bg-background hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <Trash2 class="size-3" aria-hidden="true" />
                   </button>

@@ -121,4 +121,76 @@ describe('WorkspaceApp', () => {
     await screen.findByText('Opens in external browser tab');
     expect(screen.queryByTitle('Proxmox')).toBeNull();
   });
+
+  it('edits an existing service in-stage without overlapping the surface', async () => {
+    const now = '2026-12-07T15:00:00.000Z';
+    const { adapters } = createTestAdapters({
+      version: 1,
+      groups: [
+        { id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 },
+        { id: 'group-tools', name: 'Web & Tools', collapsed: false, order: 1 },
+      ],
+      services: [
+        {
+          id: 'svc-grafana',
+          groupId: 'group-homelab',
+          name: 'Grafana',
+          url: 'http://192.168.1.10:3000/',
+          pinned: false,
+          openMode: 'embed',
+          sleepPolicy: 'idle',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      activeServiceId: 'svc-grafana',
+      updatedAt: now,
+    });
+
+    render(WorkspaceApp, { props: { adapters } });
+
+    await screen.findByTitle('Grafana');
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit Grafana' }));
+
+    expect(screen.getByRole('heading', { name: 'Edit Service' })).toBeTruthy();
+    expect(screen.queryByTitle('Grafana')).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText('Display Name'), {
+      target: { value: 'Grafana Ops' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => {
+      expect(screen.getByTitle('Grafana Ops')).toBeTruthy();
+    });
+  });
+
+  it('reorders groups from the sidebar and configures idle auto-sleep in settings', async () => {
+    const now = '2026-12-07T15:00:00.000Z';
+    const { adapters } = createTestAdapters({
+      version: 1,
+      groups: [
+        { id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 },
+        { id: 'group-tools', name: 'Web & Tools', collapsed: false, order: 1 },
+      ],
+      services: [],
+      activeServiceId: null,
+      updatedAt: now,
+    });
+
+    render(WorkspaceApp, { props: { adapters } });
+
+    await screen.findByRole('button', { name: 'Move Web & Tools up' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Move Web & Tools up' }));
+
+    const groupHeaders = screen.getAllByRole('group');
+    expect(groupHeaders[0]?.getAttribute('aria-label')).toBe('Web & Tools group');
+    expect(groupHeaders[1]?.getAttribute('aria-label')).toBe('Homelab group');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Workspace settings' }));
+    const select = (await screen.findByLabelText('Idle Auto-Sleep timeout')) as HTMLSelectElement;
+    await fireEvent.change(select, { target: { value: '30' } });
+
+    await screen.findByText('Unpinned surfaces will sleep after 30 minutes of inactivity.');
+  });
 });

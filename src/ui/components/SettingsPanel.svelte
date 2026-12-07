@@ -9,6 +9,23 @@
   let backupJson = $state('');
   let statusMessage = $state<string | null>(null);
 
+  const IDLE_OPTIONS = [
+    { value: 0, label: 'Off (never auto-sleep)' },
+    { value: 5, label: '5 minutes' },
+    { value: 15, label: '15 minutes' },
+    { value: 30, label: '30 minutes' },
+    { value: 60, label: '60 minutes' },
+  ];
+
+  async function handleIdleChange(event: Event) {
+    const target = event.currentTarget as HTMLSelectElement;
+    await store.setIdleSleepMinutes(Number(target.value));
+    statusMessage =
+      store.idleSleepMinutes === 0
+        ? 'Idle auto-sleep disabled.'
+        : `Unpinned surfaces will sleep after ${store.idleSleepMinutes} minutes of inactivity.`;
+  }
+
   function handleExport() {
     backupJson = store.exportSnapshotJson();
     statusMessage = 'Snapshot generated. Copy or save this JSON backup.';
@@ -62,6 +79,27 @@
             {store.groups.length}
           </div>
         </div>
+      </div>
+
+      <div class="mt-6 rounded-md border border-border bg-background p-4">
+        <label class="flex items-center justify-between gap-4 text-sm">
+          <div>
+            <div class="font-medium">Idle Auto-Sleep</div>
+            <div class="text-xs text-muted-foreground">
+              Automatically sleep unpinned surfaces after inactivity. Pinned services stay live.
+            </div>
+          </div>
+          <select
+            aria-label="Idle Auto-Sleep timeout"
+            value={String(store.idleSleepMinutes)}
+            onchange={handleIdleChange}
+            class="td-select w-48 shrink-0"
+          >
+            {#each IDLE_OPTIONS as option (option.value)}
+              <option value={String(option.value)}>{option.label}</option>
+            {/each}
+          </select>
+        </label>
       </div>
 
       <div class="mt-6 flex gap-2">

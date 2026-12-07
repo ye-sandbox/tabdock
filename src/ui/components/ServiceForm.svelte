@@ -6,6 +6,9 @@
 
   const store = getTabDockStore();
 
+  const editingService = $derived(store.editingService);
+  const isEditing = $derived(store.stageMode === 'edit-service' && editingService !== null);
+
   let name = $state('');
   let url = $state('');
   let groupId = $state(store.groups[0]?.id ?? 'group-homelab');
@@ -14,16 +17,38 @@
   let newGroupName = $state('');
   let errorText = $state<string | null>(null);
 
-  async function handleAddService(event: SubmitEvent) {
+  $effect(() => {
+    if (store.stageMode === 'edit-service' && editingService) {
+      name = editingService.name;
+      url = editingService.url;
+      groupId = editingService.groupId;
+      pinned = editingService.pinned;
+      openMode = editingService.openMode;
+      errorText = null;
+    } else if (store.stageMode === 'add-service') {
+      name = '';
+      url = '';
+      groupId = store.groups[0]?.id ?? 'group-homelab';
+      pinned = false;
+      openMode = 'embed';
+      errorText = null;
+    }
+  });
+
+  async function handleSubmitService(event: SubmitEvent) {
     event.preventDefault();
     errorText = null;
     try {
+      if (isEditing && editingService) {
+        await store.updateService(editingService.id, { name, url, groupId, pinned, openMode });
+        return;
+      }
       await store.addService({ name, url, groupId, pinned, openMode });
       name = '';
       url = '';
       pinned = false;
     } catch (err) {
-      errorText = err instanceof Error ? err.message : 'Could not add service.';
+      errorText = err instanceof Error ? err.message : 'Could not save service.';
     }
   }
 
@@ -47,10 +72,11 @@
     </button>
 
     <div class="rounded-md border border-border bg-card p-6">
-      <h1 class="text-lg font-semibold">Add Service</h1>
+      <h1 class="text-lg font-semibold">{isEditing ? 'Edit Service' : 'Add Service'}</h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        Register a self-hosted UI or web app. Pinned services stay live in memory while others can
-        sleep when idle.
+        {isEditing
+          ? 'Update service details, group assignment, pin state, or embed mode.'
+          : 'Register a self-hosted UI or web app. Pinned services stay live in memory while others can sleep when idle.'}
       </p>
 
       {#if errorText}
@@ -61,7 +87,7 @@
         </p>
       {/if}
 
-      <form class="mt-6 flex flex-col gap-4" onsubmit={handleAddService}>
+      <form class="mt-6 flex flex-col gap-4" onsubmit={handleSubmitService}>
         <label class="flex flex-col gap-2 text-sm">
           <span class="font-medium">Display Name</span>
           <input
@@ -146,7 +172,7 @@
             type="submit"
             class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
-            Save &amp; Open
+            {isEditing ? 'Save Changes' : 'Save & Open'}
           </button>
         </div>
       </form>

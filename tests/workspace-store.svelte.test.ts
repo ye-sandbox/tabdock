@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WorkspaceAdapters } from '../src/core/ports';
 import type { WorkspaceSnapshotV1 } from '../src/core/types';
 import { TabDockStore } from '../src/core/workspace.svelte';
@@ -152,5 +152,129 @@ describe('TabDockStore', () => {
     });
 
     cleanup();
+  });
+
+  it('updates service metadata, normalizes URL, and resyncs frame policy', async () => {
+    const { adapters, getSyncedOrigins } = createMemoryAdapters();
+    let cleanup!: () => void;
+
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+
+          const svc = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Grafana',
+            url: 'http://192.168.1.10:3000',
+            pinned: false,
+          });
+
+          store.startEditService(svc.id);
+          flushSync();
+          expect(store.stageMode).toBe('edit-service');
+          expect(store.editingService?.id).toBe(svc.id);
+
+          const updated = await store.updateService(svc.id, {
+            name: 'Grafana Prod',
+            url: 'grafana.internal:3000',
+            groupId: 'group-tools',
+            pinned: true,
+          });
+
+          flushSync();
+          expect(updated.name).toBe('Grafana Prod');
+          expect(updated.url).toBe('http://grafana.internal:3000/');
+          expect(updated.groupId).toBe('group-tools');
+          expect(updated.sleepPolicy).toBe('never');
+          expect(store.stageMode).toBe('surface');
+          expect(store.editingServiceId).toBeNull();
+          expect(getSyncedOrigins()).toEqual(['http://grafana.internal:3000/']);
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
+
+  it('reorders groups and persists normalized order indices', async () => {
+    const { adapters } = createMemoryAdapters();
+    let cleanup!: () => void;
+
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+          const third = await store.addGroup('Monitoring');
+
+          await store.moveGroup(third.id, 'up');
+          flushSync();
+          expect(store.groups.map((g) => g.name)).toEqual(['Homelab', 'Monitoring', 'Web & Tools']);
+          expect(store.groups.map((g) => g.order)).toEqual([0, 1, 2]);
+
+          await store.reorderGroups(third.id, 'group-homelab');
+          flushSync();
+          expect(store.groups.map((g) => g.name)).toEqual(['Monitoring', 'Homelab', 'Web & Tools']);
+          expect(store.groups.map((g) => g.order)).toEqual([0, 1, 2]);
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
+
+  it('auto-sleeps unpinned idle services after configured timeout while keeping pinned services live', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T15:00:00.000Z'));
+
+    const { adapters } = createMemoryAdapters();
+    let cleanup!: () => void;
+
+    try {
+      await new Promise<void>((resolve) => {
+        cleanup = $effect.root(() => {
+          void (async () => {
+            const store = new TabDockStore(adapters);
+            await store.load();
+            await store.setIdleSleepMinutes(5);
+
+            const pinnedSvc = await store.addService({
+              groupId: 'group-homelab',
+              name: 'Portainer',
+              url: 'http://192.168.1.10:9000',
+              pinned: true,
+            });
+            const idleSvc = await store.addService({
+              groupId: 'group-homelab',
+              name: 'Grafana',
+              url: 'http://192.168.1.10:3000',
+              pinned: false,
+            });
+
+            const stopMonitor = store.startIdleMonitor(60_000);
+            flushSync();
+            expect(store.liveCount).toBe(2);
+
+            await vi.advanceTimersByTimeAsync(5 * 60_000);
+            flushSync();
+
+            expect(store.getSurfaceStatus(pinnedSvc.id)).toBe('live');
+            expect(store.getSurfaceStatus(idleSvc.id)).toBe('sleeping');
+            expect(store.liveCount).toBe(1);
+
+            stopMonitor();
+            resolve();
+          })();
+        });
+      });
+
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -22,7 +22,7 @@ Full TypeScript types live in `src/core/types.ts`.
 
 | Entity / Contract     | Producer                  | Consumer                       | Schema / Invariant                                                                                                                                        | Notes                                                                                                                               |
 | --------------------- | ------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `WorkspaceSnapshotV1` | `TabDockStore`            | `StorageAdapter` / JSON Export | `{ version: 1, groups: ServiceGroup[], services: ServiceItem[], activeServiceId: string \| null, updatedAt: string }`                                     | Portable across Extension (`chrome.storage.local`) and future Tauri (`tauri-plugin-store` / SQLite)                                 |
+| `WorkspaceSnapshotV1` | `TabDockStore`            | `StorageAdapter` / JSON Export | `{ version: 1, groups: ServiceGroup[], services: ServiceItem[], activeServiceId: string \| null, idleSleepMinutes?: number, updatedAt: string }`          | Portable across Extension (`chrome.storage.local`) and future Tauri (`tauri-plugin-store` / SQLite)                                 |
 | `ServiceItem`         | UI / Tab Capture          | `SurfaceHostAdapter`           | `{ id, groupId, name, url, pinned, openMode: 'embed' \| 'tab', sleepPolicy: 'never' \| 'idle', icon?, notes?, createdAt, updatedAt }`                     | `id` is UUID; timestamps are UTC ISO-8601                                                                                           |
 | `SurfaceSessionState` | `SurfaceHostAdapter`      | `TabDockStore`                 | `{ serviceId, status: 'sleeping' \| 'loading' \| 'live' \| 'blocked', lastActiveAt: string \| null }`                                                     | Pinned services stay `'live'` in hidden containers when inactive; unpinned can sleep                                                |
 | `StorageAdapter`      | `src/adapters/extension/` | `TabDockStore`                 | `load(): Promise<WorkspaceSnapshotV1 \| null>`, `save(snapshot): Promise<void>`                                                                           | Future Tauri adapter implements same interface                                                                                      |
@@ -31,7 +31,7 @@ Full TypeScript types live in `src/core/types.ts`.
 
 ### 2. UI Layout & Tauri Portability Invariant
 
-- **Non-Overlapping Surface Viewport:** Modals, settings forms, and add/edit service panels MUST NOT float as `z-index` overlays on top of the active embedded surface area. Render forms inside the sidebar or switch the main stage view (`stageMode: 'surface' | 'settings' | 'add-service'`). This guarantees compatibility with Phase 2 Tauri v2 native child WebViews.
+- **Non-Overlapping Surface Viewport:** Modals, settings forms, and add/edit service panels MUST NOT float as `z-index` overlays on top of the active embedded surface area. Render forms inside the sidebar or switch the main stage view (`stageMode: 'surface' | 'settings' | 'add-service' | 'edit-service'`). This guarantees compatibility with Phase 2 Tauri v2 native child WebViews.
 
 ---
 

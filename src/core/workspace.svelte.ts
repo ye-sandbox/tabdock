@@ -1,14 +1,16 @@
 import { getContext, setContext } from 'svelte';
 import type { WorkspaceAdapters } from './ports';
 import { normalizeServiceUrl } from './rules';
-import type {
-  CreateServiceInput,
-  OpenMode,
-  ServiceGroup,
-  ServiceItem,
-  StageMode,
-  SurfaceStatus,
-  WorkspaceSnapshotV1,
+import {
+  DEFAULT_IDLE_SLEEP_MINUTES,
+  type CreateServiceInput,
+  type OpenMode,
+  type ServiceGroup,
+  type ServiceItem,
+  type StageMode,
+  type SurfaceStatus,
+  type UpdateServiceInput,
+  type WorkspaceSnapshotV1,
 } from './types';
 
 function createId(): string {
@@ -31,6 +33,7 @@ export function createDefaultSnapshot(): WorkspaceSnapshotV1 {
     ],
     services: [],
     activeServiceId: null,
+    idleSleepMinutes: DEFAULT_IDLE_SLEEP_MINUTES,
     updatedAt: nowIso(),
   };
 }
@@ -39,13 +42,17 @@ export class TabDockStore {
   groups = $state<ServiceGroup[]>([]);
   services = $state<ServiceItem[]>([]);
   activeServiceId = $state<string | null>(null);
+  editingServiceId = $state<string | null>(null);
   mountedIds = $state<string[]>([]);
   searchQuery = $state('');
   stageMode = $state<StageMode>('surface');
+  idleSleepMinutes = $state<number>(DEFAULT_IDLE_SLEEP_MINUTES);
   loaded = $state(false);
   errorMessage = $state<string | null>(null);
 
   private readonly adapters: WorkspaceAdapters;
+  private lastActiveAtByServiceId: Record<string, number> = {};
+  private idleTimerId: ReturnType<typeof setInterval> | null = null;
 
   constructor(adapters: WorkspaceAdapters) {
     this.adapters = adapters;
@@ -54,6 +61,11 @@ export class TabDockStore {
   activeService = $derived.by(() => {
     if (!this.activeServiceId) return null;
     return this.services.find((s) => s.id === this.activeServiceId) ?? null;
+  });
+
+  editingService = $derived.by(() => {
+    if (!this.editingServiceId) return null;
+    return this.services.find((s) => s.id === this.editingServiceId) ?? null;
   });
 
   filteredServices = $derived.by(() => {
@@ -77,24 +89,29 @@ export class TabDockStore {
   async load(): Promise<void> {
     const stored = await this.adapters.storage.load();
     const snapshot = stored ?? createDefaultSnapshot();
-    this.groups = snapshot.groups;
-    this.services = snapshot.services;
-    this.activeServiceId = snapshot.activeServiceId;
+    this.applySnapshot(snapshot);
     // INVARIANT: Sync declarativeNetRequest rules before mounting iframes so initial sub_frame requests are unblocked.
     await this.syncFramePolicies();
-    this.applyMountedFromSnapshot(snapshot);
     this.loaded = true;
   }
 
   private applySnapshot(snapshot: WorkspaceSnapshotV1): void {
-    this.groups = snapshot.groups;
+    this.groups = [...snapshot.groups].sort((a, b) => a.order - b.order);
     this.services = snapshot.services;
     this.activeServiceId = snapshot.activeServiceId;
+    this.idleSleepMinutes =
+      typeof snapshot.idleSleepMinutes === 'number' &&
+      Number.isFinite(snapshot.idleSleepMinutes) &&
+      snapshot.idleSleepMinutes >= 0
+        ? Math.floor(snapshot.idleSleepMinutes)
+        : DEFAULT_IDLE_SLEEP_MINUTES;
     this.applyMountedFromSnapshot(snapshot);
   }
 
   private applyMountedFromSnapshot(snapshot: WorkspaceSnapshotV1): void {
     const initialMounted: string[] = [];
+    const now = Date.now();
+    this.lastActiveAtByServiceId = {};
     for (const svc of snapshot.services) {
       if (
         svc.openMode === 'embed' &&
@@ -102,6 +119,7 @@ export class TabDockStore {
         !initialMounted.includes(svc.id)
       ) {
         initialMounted.push(svc.id);
+        this.lastActiveAtByServiceId[svc.id] = now;
       }
     }
     this.mountedIds = initialMounted;
@@ -113,6 +131,7 @@ export class TabDockStore {
       groups: $state.snapshot(this.groups),
       services: $state.snapshot(this.services),
       activeServiceId: this.activeServiceId,
+      idleSleepMinutes: this.idleSleepMinutes,
       updatedAt: nowIso(),
     };
   }
@@ -145,6 +164,7 @@ export class TabDockStore {
     if (!this.mountedIds.includes(target.id)) {
       this.mountedIds = [...this.mountedIds, target.id];
     }
+    this.touchService(target.id);
     await this.persist();
   }
 
@@ -182,8 +202,74 @@ export class TabDockStore {
     await this.persist(true);
     if (openMode === 'embed') {
       this.mountedIds = [...this.mountedIds, item.id];
+      this.touchService(item.id);
     }
     return item;
+  }
+
+  startEditService(serviceId: string): void {
+    const target = this.services.find((s) => s.id === serviceId);
+    if (!target) return;
+    this.errorMessage = null;
+    this.editingServiceId = serviceId;
+    this.stageMode = 'edit-service';
+  }
+
+  async updateService(serviceId: string, input: UpdateServiceInput): Promise<ServiceItem> {
+    this.errorMessage = null;
+    const existing = this.services.find((s) => s.id === serviceId);
+    if (!existing) {
+      throw new Error('Service not found.');
+    }
+
+    const nextName = input.name !== undefined ? input.name.trim() : existing.name;
+    if (!nextName) {
+      throw new Error('Service name cannot be empty.');
+    }
+
+    const nextUrl = input.url !== undefined ? normalizeServiceUrl(input.url) : existing.url;
+    const nextGroupId = input.groupId ?? existing.groupId;
+    const nextPinned = input.pinned ?? existing.pinned;
+    const nextOpenMode = input.openMode ?? existing.openMode;
+    const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes;
+    const needsRuleSync = nextUrl !== existing.url || nextOpenMode !== existing.openMode;
+
+    const updated: ServiceItem = {
+      ...existing,
+      groupId: nextGroupId,
+      name: nextName,
+      url: nextUrl,
+      pinned: nextPinned,
+      openMode: nextOpenMode,
+      sleepPolicy: nextPinned ? 'never' : 'idle',
+      ...(nextNotes ? { notes: nextNotes } : {}),
+      updatedAt: nowIso(),
+    };
+    if (!nextNotes) {
+      delete updated.notes;
+    }
+
+    this.services = this.services.map((s) => (s.id === serviceId ? updated : s));
+    this.syncMountedAfterServiceUpdate(updated);
+    this.editingServiceId = null;
+    this.stageMode = 'surface';
+    await this.persist(needsRuleSync);
+    return updated;
+  }
+
+  private syncMountedAfterServiceUpdate(updated: ServiceItem): void {
+    if (updated.openMode === 'tab') {
+      this.mountedIds = this.mountedIds.filter((id) => id !== updated.id);
+      delete this.lastActiveAtByServiceId[updated.id];
+      return;
+    }
+    if (
+      (this.activeServiceId === updated.id || updated.pinned) &&
+      !this.mountedIds.includes(updated.id)
+    ) {
+      this.mountedIds = [...this.mountedIds, updated.id];
+      this.touchService(updated.id);
+    }
   }
 
   async setServiceOpenMode(serviceId: string, openMode: OpenMode): Promise<void> {
@@ -213,6 +299,13 @@ export class TabDockStore {
   async removeService(serviceId: string): Promise<void> {
     this.services = this.services.filter((s) => s.id !== serviceId);
     this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
+    delete this.lastActiveAtByServiceId[serviceId];
+    if (this.editingServiceId === serviceId) {
+      this.editingServiceId = null;
+      if (this.stageMode === 'edit-service') {
+        this.stageMode = 'surface';
+      }
+    }
     if (this.activeServiceId === serviceId) {
       this.activeServiceId = this.mountedIds[0] ?? null;
     }
@@ -234,12 +327,16 @@ export class TabDockStore {
     const updated = this.services.find((s) => s.id === serviceId);
     if (updated?.pinned && updated.openMode === 'embed' && !this.mountedIds.includes(serviceId)) {
       this.mountedIds = [...this.mountedIds, serviceId];
+      this.touchService(serviceId);
+    } else if (updated && !updated.pinned) {
+      this.touchService(serviceId);
     }
     await this.persist();
   }
 
   async sleepService(serviceId: string): Promise<void> {
     this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
+    delete this.lastActiveAtByServiceId[serviceId];
     if (this.activeServiceId === serviceId) {
       this.activeServiceId = null;
     }
@@ -250,11 +347,72 @@ export class TabDockStore {
     const pinnedLiveIds = this.services
       .filter((s) => s.pinned && s.openMode === 'embed')
       .map((s) => s.id);
+    for (const id of this.mountedIds) {
+      if (!pinnedLiveIds.includes(id)) {
+        delete this.lastActiveAtByServiceId[id];
+      }
+    }
     this.mountedIds = this.mountedIds.filter((id) => pinnedLiveIds.includes(id));
     if (this.activeServiceId && !pinnedLiveIds.includes(this.activeServiceId)) {
       this.activeServiceId = null;
     }
     await this.persist();
+  }
+
+  touchService(serviceId: string, nowMs = Date.now()): void {
+    this.lastActiveAtByServiceId[serviceId] = nowMs;
+  }
+
+  async setIdleSleepMinutes(minutes: number): Promise<void> {
+    const normalized = Number.isFinite(minutes)
+      ? Math.max(0, Math.floor(minutes))
+      : DEFAULT_IDLE_SLEEP_MINUTES;
+    this.idleSleepMinutes = normalized;
+    await this.persist();
+  }
+
+  async sleepIdleServices(nowMs = Date.now()): Promise<string[]> {
+    if (this.idleSleepMinutes <= 0) return [];
+    const thresholdMs = this.idleSleepMinutes * 60_000;
+    const toSleep: string[] = [];
+
+    for (const id of this.mountedIds) {
+      const svc = this.services.find((s) => s.id === id);
+      if (!svc || svc.openMode !== 'embed' || svc.pinned || svc.sleepPolicy !== 'idle') {
+        continue;
+      }
+      const lastActive = this.lastActiveAtByServiceId[id] ?? nowMs;
+      if (nowMs - lastActive >= thresholdMs) {
+        toSleep.push(id);
+      }
+    }
+
+    if (toSleep.length === 0) return [];
+
+    this.mountedIds = this.mountedIds.filter((id) => !toSleep.includes(id));
+    for (const id of toSleep) {
+      delete this.lastActiveAtByServiceId[id];
+    }
+    if (this.activeServiceId && toSleep.includes(this.activeServiceId)) {
+      this.activeServiceId = null;
+    }
+    await this.persist();
+    return toSleep;
+  }
+
+  startIdleMonitor(intervalMs = 30_000): () => void {
+    this.stopIdleMonitor();
+    this.idleTimerId = setInterval(() => {
+      void this.sleepIdleServices();
+    }, intervalMs);
+    return () => this.stopIdleMonitor();
+  }
+
+  stopIdleMonitor(): void {
+    if (this.idleTimerId !== null) {
+      clearInterval(this.idleTimerId);
+      this.idleTimerId = null;
+    }
   }
 
   async addGroup(name: string): Promise<ServiceGroup> {
@@ -280,6 +438,29 @@ export class TabDockStore {
     await this.persist();
   }
 
+  async reorderGroups(sourceGroupId: string, targetGroupId: string): Promise<void> {
+    if (sourceGroupId === targetGroupId) return;
+    const fromIdx = this.groups.findIndex((g) => g.id === sourceGroupId);
+    const toIdx = this.groups.findIndex((g) => g.id === targetGroupId);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    const next = [...this.groups];
+    const [moved] = next.splice(fromIdx, 1);
+    if (!moved) return;
+    next.splice(toIdx, 0, moved);
+    this.groups = next.map((g, idx) => ({ ...g, order: idx }));
+    await this.persist();
+  }
+
+  async moveGroup(groupId: string, direction: 'up' | 'down'): Promise<void> {
+    const idx = this.groups.findIndex((g) => g.id === groupId);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    const targetGroup = this.groups[targetIdx];
+    if (!targetGroup) return;
+    await this.reorderGroups(groupId, targetGroup.id);
+  }
+
   async openInNativeTab(serviceId: string): Promise<void> {
     const target = this.services.find((s) => s.id === serviceId);
     if (!target) return;
@@ -287,6 +468,9 @@ export class TabDockStore {
   }
 
   setStageMode(mode: StageMode): void {
+    if (mode !== 'edit-service') {
+      this.editingServiceId = null;
+    }
     this.stageMode = mode;
   }
 

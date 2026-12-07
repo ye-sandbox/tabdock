@@ -16,13 +16,29 @@
 
   $effect(() => {
     void store.load();
+    const stopMonitor = store.startIdleMonitor();
+
+    const handleActivity = () => {
+      if (store.activeServiceId) {
+        store.touchService(store.activeServiceId);
+      }
+    };
+
+    window.addEventListener('pointerdown', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+
+    return () => {
+      stopMonitor();
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+    };
   });
 </script>
 
 <div class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
   <Sidebar />
 
-  {#if store.stageMode === 'add-service'}
+  {#if store.stageMode === 'add-service' || store.stageMode === 'edit-service'}
     <div class="min-w-0 flex-1">
       <ServiceForm />
     </div>
