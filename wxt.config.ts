@@ -13,7 +13,7 @@ export default defineConfig({
   vite: () => ({
     plugins: [tailwindcss()],
   }),
-  manifest: {
+  manifest: ({ browser }) => ({
     name: 'TabDock',
     short_name: 'TabDock',
     description:
@@ -23,5 +23,18 @@ export default defineConfig({
     action: {
       default_title: 'TabDock',
     },
-  },
+    ...(browser === 'firefox'
+      ? {
+          browser_specific_settings: {
+            gecko: {
+              id: 'tabdock@tabdock.local',
+              strict_min_version: '128.0',
+              data_collection_permissions: {
+                required: ['none'],
+              },
+            },
+          },
+        }
+      : {}),
+  }),
 });

@@ -106,6 +106,46 @@ describe('TabDockStore', () => {
 
           expect(getOpenedTabs()).toEqual(['https://auth.example.com/']);
           expect(store.mountedServices).toHaveLength(0);
+          expect(store.activeServiceId).toBe(sso.id);
+          expect(store.stageMode).toBe('surface');
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
+
+  it('switches service openMode and resyncs frame policy origins', async () => {
+    const { adapters, getSyncedOrigins } = createMemoryAdapters();
+    let cleanup!: () => void;
+
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+
+          const grafana = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Grafana',
+            url: 'https://grafana.local',
+            openMode: 'embed',
+          });
+
+          flushSync();
+          expect(store.mountedServices).toHaveLength(1);
+          expect(getSyncedOrigins()).toEqual(['https://grafana.local/']);
+
+          await store.setServiceOpenMode(grafana.id, 'tab');
+          flushSync();
+          expect(store.mountedServices).toHaveLength(0);
+          expect(getSyncedOrigins()).toEqual([]);
+
+          await store.setServiceOpenMode(grafana.id, 'embed');
+          flushSync();
+          expect(store.mountedServices).toHaveLength(1);
+          expect(getSyncedOrigins()).toEqual(['https://grafana.local/']);
           resolve();
         })();
       });

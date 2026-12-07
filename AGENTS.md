@@ -167,10 +167,10 @@ Triggered exclusively by human instruction to tag a release:
 
 Read `.agent/skills/<name>/SKILL.md` when a task matches the skill domain.
 
-| Skill               | Trigger                                                                        |
-| :------------------ | :----------------------------------------------------------------------------- |
-| `svelte-dev`        | Authoring or refactoring Svelte 5 components, runes, or Vitest component tests |
-| `stack-decisions`   | Adding dependencies, changing build/runtime tools, or auditing manifests       |
+| Skill             | Trigger                                                                        |
+| :---------------- | :----------------------------------------------------------------------------- |
+| `svelte-dev`      | Authoring or refactoring Svelte 5 components, runes, or Vitest component tests |
+| `stack-decisions` | Adding dependencies, changing build/runtime tools, or auditing manifests       |
 
 ### Validation Commands
 

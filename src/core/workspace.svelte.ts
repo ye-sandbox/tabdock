@@ -3,6 +3,7 @@ import type { WorkspaceAdapters } from './ports';
 import { normalizeServiceUrl } from './rules';
 import type {
   CreateServiceInput,
+  OpenMode,
   ServiceGroup,
   ServiceItem,
   StageMode,
@@ -76,16 +77,23 @@ export class TabDockStore {
   async load(): Promise<void> {
     const stored = await this.adapters.storage.load();
     const snapshot = stored ?? createDefaultSnapshot();
-    this.applySnapshot(snapshot);
-    this.loaded = true;
+    this.groups = snapshot.groups;
+    this.services = snapshot.services;
+    this.activeServiceId = snapshot.activeServiceId;
+    // INVARIANT: Sync declarativeNetRequest rules before mounting iframes so initial sub_frame requests are unblocked.
     await this.syncFramePolicies();
+    this.applyMountedFromSnapshot(snapshot);
+    this.loaded = true;
   }
 
   private applySnapshot(snapshot: WorkspaceSnapshotV1): void {
     this.groups = snapshot.groups;
     this.services = snapshot.services;
     this.activeServiceId = snapshot.activeServiceId;
+    this.applyMountedFromSnapshot(snapshot);
+  }
 
+  private applyMountedFromSnapshot(snapshot: WorkspaceSnapshotV1): void {
     const initialMounted: string[] = [];
     for (const svc of snapshot.services) {
       if (
@@ -125,13 +133,15 @@ export class TabDockStore {
     const target = this.services.find((s) => s.id === serviceId);
     if (!target) return;
 
+    this.activeServiceId = target.id;
+    this.stageMode = 'surface';
+
     if (target.openMode === 'tab') {
       await this.adapters.tabCapture.openExternalTab(target.url);
+      await this.persist();
       return;
     }
 
-    this.activeServiceId = target.id;
-    this.stageMode = 'surface';
     if (!this.mountedIds.includes(target.id)) {
       this.mountedIds = [...this.mountedIds, target.id];
     }
@@ -165,14 +175,39 @@ export class TabDockStore {
     };
 
     this.services = [...this.services, item];
+    this.activeServiceId = item.id;
+    this.stageMode = 'surface';
+
+    // INVARIANT: Persist and sync DNR rules before mounting the iframe.
+    await this.persist(true);
     if (openMode === 'embed') {
-      this.activeServiceId = item.id;
       this.mountedIds = [...this.mountedIds, item.id];
-      this.stageMode = 'surface';
+    }
+    return item;
+  }
+
+  async setServiceOpenMode(serviceId: string, openMode: OpenMode): Promise<void> {
+    const target = this.services.find((s) => s.id === serviceId);
+    if (!target || target.openMode === openMode) return;
+
+    this.services = this.services.map((s) =>
+      s.id === serviceId ? { ...s, openMode, updatedAt: nowIso() } : s
+    );
+
+    if (openMode === 'tab') {
+      this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
+      await this.persist(true);
+      return;
     }
 
     await this.persist(true);
-    return item;
+    if (
+      (this.activeServiceId === serviceId || target.pinned) &&
+      !this.mountedIds.includes(serviceId)
+    ) {
+      this.mountedIds = [...this.mountedIds, serviceId];
+    }
+    this.stageMode = 'surface';
   }
 
   async removeService(serviceId: string): Promise<void> {
