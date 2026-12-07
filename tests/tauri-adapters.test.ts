@@ -156,4 +156,51 @@ describe('Tauri adapters', () => {
       itemId: 'item-1',
     });
   });
+
+  it('collects system metrics and persists JSONL metrics via Tauri IPC', async () => {
+    let jsonlBuffer = '';
+    const { spy, invoker } = createMockInvoker(async (command, args) => {
+      if (command === 'collect_system_metrics') {
+        return {
+          rssBytes: 64_000_000,
+          cpuPercent: 1.25,
+          processCount: 3,
+          sampledAt: 'now',
+        };
+      }
+      if (command === 'load_metrics_jsonl') {
+        return jsonlBuffer;
+      }
+      if (command === 'append_metrics_jsonl') {
+        jsonlBuffer += (args as { content: string }).content;
+        return undefined;
+      }
+      if (command === 'compact_metrics_jsonl') {
+        jsonlBuffer = (args as { content: string }).content;
+        return undefined;
+      }
+      return undefined;
+    });
+
+    const adapters = createTauriAdapters(invoker);
+    const sys = await adapters.systemMetrics.collectAppMetrics();
+    expect(sys?.rssBytes).toBe(64_000_000);
+    expect(sys?.sampledAt).not.toBe('now');
+
+    await adapters.metricsStorage.appendEvents([
+      {
+        type: 'health',
+        serviceId: 'svc-1',
+        checkedAt: '2026-12-07T17:00:00.000Z',
+        reachable: true,
+        latencyMs: 11,
+        dnsMs: 2,
+        tcpMs: 9,
+      },
+    ]);
+    const loaded = await adapters.metricsStorage.loadEvents();
+    expect(loaded).toHaveLength(1);
+    expect(spy).toHaveBeenCalledWith('collect_system_metrics', undefined);
+    expect(spy).toHaveBeenCalledWith('load_metrics_jsonl', undefined);
+  });
 });

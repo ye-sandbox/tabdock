@@ -1,4 +1,11 @@
-import type { VaultItemSummary, VaultStatus, VaultTotpResult, WorkspaceSnapshotV1 } from './types';
+import type {
+  MetricsEventV1,
+  ProcessResourceMetrics,
+  VaultItemSummary,
+  VaultStatus,
+  VaultTotpResult,
+  WorkspaceSnapshotV1,
+} from './types';
 
 export interface StorageAdapter {
   load(): Promise<WorkspaceSnapshotV1 | null>;
@@ -27,11 +34,23 @@ export interface HealthCheckResult {
   reachable: boolean;
   checkedAt: string;
   latencyMs?: number;
+  dnsMs?: number;
+  tcpMs?: number;
   error?: string;
 }
 
 export interface HealthCheckAdapter {
   checkUrl(url: string): Promise<HealthCheckResult>;
+}
+
+export interface MetricsStorageAdapter {
+  loadEvents(): Promise<MetricsEventV1[]>;
+  appendEvents(events: MetricsEventV1[]): Promise<void>;
+  compactEvents?(events: MetricsEventV1[]): Promise<void>;
+}
+
+export interface SystemMetricsAdapter {
+  collectAppMetrics(): Promise<ProcessResourceMetrics | null>;
 }
 
 export interface SurfaceBounds {
@@ -64,4 +83,6 @@ export interface WorkspaceAdapters {
   healthCheck?: HealthCheckAdapter;
   surfaceHost?: SurfaceHostAdapter;
   vault?: VaultAdapter;
+  metricsStorage?: MetricsStorageAdapter;
+  systemMetrics?: SystemMetricsAdapter;
 }

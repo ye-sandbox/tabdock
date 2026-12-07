@@ -367,4 +367,47 @@ describe('extension adapters', () => {
       expect(res.reachable).toBe(true);
     });
   });
+
+  describe('ChromeMetricsStorageAdapter', () => {
+    it('appends, loads, and compacts JSONL metrics events while ignoring corrupt lines', async () => {
+      const { ChromeMetricsStorageAdapter, METRICS_STORAGE_KEY } =
+        await import('../src/adapters/extension/metrics-storage');
+      const backing: Record<string, unknown> = {
+        [METRICS_STORAGE_KEY]:
+          '{"type":"health","serviceId":"svc-1","checkedAt":"2026-12-07T00:00:00.000Z","reachable":true,"latencyMs":15}\n{corrupt-json}\n',
+      };
+
+      vi.stubGlobal('chrome', {
+        storage: {
+          local: {
+            get: vi.fn(async (key: string) => ({ [key]: backing[key] })),
+            set: vi.fn(async (obj: Record<string, unknown>) => {
+              Object.assign(backing, obj);
+            }),
+          },
+        },
+      });
+
+      const adapter = new ChromeMetricsStorageAdapter();
+      const loaded = await adapter.loadEvents();
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0]?.serviceId).toBe('svc-1');
+
+      await adapter.appendEvents([
+        {
+          type: 'lifecycle',
+          serviceId: 'svc-1',
+          action: 'activate',
+          at: '2026-12-07T00:01:00.000Z',
+        },
+      ]);
+      const afterAppend = await adapter.loadEvents();
+      expect(afterAppend).toHaveLength(2);
+
+      await adapter.compactEvents(afterAppend.slice(-1));
+      const afterCompact = await adapter.loadEvents();
+      expect(afterCompact).toHaveLength(1);
+      expect(afterCompact[0]?.type).toBe('lifecycle');
+    });
+  });
 });

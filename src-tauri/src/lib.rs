@@ -1,9 +1,12 @@
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 
 mod vault;
@@ -23,7 +26,27 @@ pub struct HealthCheckResult {
     pub reachable: bool,
     pub checked_at: String,
     pub latency_ms: Option<u64>,
+    pub dns_ms: Option<u64>,
+    pub tcp_ms: Option<u64>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessResourceMetrics {
+    pub rss_bytes: u64,
+    pub cpu_percent: f32,
+    pub process_count: usize,
+    pub sampled_at: String,
+}
+
+fn metrics_file_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|err| format!("Failed to resolve app_data_dir: {err}"))?;
+    fs::create_dir_all(&dir).map_err(|err| format!("Failed to create app_data_dir: {err}"))?;
+    Ok(dir.join("metrics.jsonl"))
 }
 
 fn workspace_file_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -112,6 +135,8 @@ fn check_service_health(url: String) -> HealthCheckResult {
                 reachable: false,
                 checked_at,
                 latency_ms: None,
+                dns_ms: None,
+                tcp_ms: None,
                 error: Some(format!("Invalid URL: {err}")),
             };
         }
@@ -124,12 +149,15 @@ fn check_service_health(url: String) -> HealthCheckResult {
                 reachable: false,
                 checked_at,
                 latency_ms: None,
+                dns_ms: None,
+                tcp_ms: None,
                 error: Some("Missing host".to_string()),
             };
         }
     };
 
     let port = parsed.port_or_known_default().unwrap_or(80);
+    let dns_started = Instant::now();
     let addr = match (host, port).to_socket_addrs().ok().and_then(|mut it| it.next()) {
         Some(a) => a,
         None => {
@@ -137,26 +165,108 @@ fn check_service_health(url: String) -> HealthCheckResult {
                 reachable: false,
                 checked_at,
                 latency_ms: None,
+                dns_ms: Some(dns_started.elapsed().as_millis() as u64),
+                tcp_ms: None,
                 error: Some("DNS resolution failed".to_string()),
             };
         }
     };
+    let dns_ms = dns_started.elapsed().as_millis() as u64;
 
-    let started = Instant::now();
+    let tcp_started = Instant::now();
     match TcpStream::connect_timeout(&addr, Duration::from_secs(4)) {
-        Ok(_) => HealthCheckResult {
-            reachable: true,
-            checked_at,
-            latency_ms: Some(started.elapsed().as_millis() as u64),
-            error: None,
-        },
+        Ok(_) => {
+            let tcp_ms = tcp_started.elapsed().as_millis() as u64;
+            HealthCheckResult {
+                reachable: true,
+                checked_at,
+                latency_ms: Some(dns_ms + tcp_ms),
+                dns_ms: Some(dns_ms),
+                tcp_ms: Some(tcp_ms),
+                error: None,
+            }
+        }
         Err(err) => HealthCheckResult {
             reachable: false,
             checked_at,
             latency_ms: None,
+            dns_ms: Some(dns_ms),
+            tcp_ms: None,
             error: Some(err.to_string()),
         },
     }
+}
+
+#[tauri::command]
+fn collect_system_metrics() -> Result<Option<ProcessResourceMetrics>, String> {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_memory().with_cpu(),
+    );
+
+    let root_pid = Pid::from_u32(std::process::id());
+    let mut tree_pids: HashSet<Pid> = HashSet::from([root_pid]);
+    let mut expanded = true;
+    while expanded {
+        expanded = false;
+        for (pid, process) in sys.processes() {
+            if let Some(parent_pid) = process.parent() {
+                if tree_pids.contains(&parent_pid) && tree_pids.insert(*pid) {
+                    expanded = true;
+                }
+            }
+        }
+    }
+
+    let mut rss_bytes: u64 = 0;
+    let mut cpu_percent: f32 = 0.0;
+    let mut process_count: usize = 0;
+    for pid in &tree_pids {
+        if let Some(process) = sys.process(*pid) {
+            rss_bytes = rss_bytes.saturating_add(process.memory());
+            cpu_percent += process.cpu_usage();
+            process_count += 1;
+        }
+    }
+
+    Ok(Some(ProcessResourceMetrics {
+        rss_bytes,
+        cpu_percent,
+        process_count,
+        sampled_at: "now".to_string(),
+    }))
+}
+
+#[tauri::command]
+fn load_metrics_jsonl(app: AppHandle) -> Result<String, String> {
+    let path = metrics_file_path(&app)?;
+    if !path.exists() {
+        return Ok(String::new());
+    }
+    fs::read_to_string(&path).map_err(|err| format!("Failed to read metrics.jsonl: {err}"))
+}
+
+#[tauri::command]
+fn append_metrics_jsonl(app: AppHandle, content: String) -> Result<(), String> {
+    if content.is_empty() {
+        return Ok(());
+    }
+    let path = metrics_file_path(&app)?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|err| format!("Failed to open metrics.jsonl: {err}"))?;
+    file.write_all(content.as_bytes())
+        .map_err(|err| format!("Failed to append metrics.jsonl: {err}"))
+}
+
+#[tauri::command]
+fn compact_metrics_jsonl(app: AppHandle, content: String) -> Result<(), String> {
+    let path = metrics_file_path(&app)?;
+    fs::write(&path, content).map_err(|err| format!("Failed to compact metrics.jsonl: {err}"))
 }
 
 #[tauri::command]
@@ -268,6 +378,10 @@ pub fn run() {
             focus_main_window,
             open_external_url,
             check_service_health,
+            collect_system_metrics,
+            load_metrics_jsonl,
+            append_metrics_jsonl,
+            compact_metrics_jsonl,
             open_service_webview,
             focus_service_webview,
             hide_service_webview,

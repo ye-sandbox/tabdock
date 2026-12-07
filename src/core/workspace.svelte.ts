@@ -1,16 +1,28 @@
 import { getContext, setContext } from 'svelte';
+import {
+  applyMetricsEvent,
+  compactMetricsEvents,
+  MAX_METRICS_EVENTS,
+  toServiceMetrics,
+  type InternalServiceMetrics,
+} from './metrics';
 import type { CapturedTabInfo, WorkspaceAdapters } from './ports';
 import { normalizeServiceUrl, parseWorkspaceSnapshotJson } from './rules';
 import {
+  DEFAULT_HEALTH_POLL_MINUTES,
   DEFAULT_IDLE_SLEEP_MINUTES,
   type CreateServiceInput,
+  type MetricsEventV1,
   type OpenMode,
+  type ProcessResourceMetrics,
   type ServiceGroup,
   type ServiceHealthState,
   type ServiceItem,
+  type ServiceMetrics,
   type StageMode,
   type SurfaceStatus,
   type UpdateServiceInput,
+  type WorkspaceMetricsSummary,
   type WorkspaceSnapshotV1,
 } from './types';
 
@@ -35,6 +47,7 @@ export function createDefaultSnapshot(): WorkspaceSnapshotV1 {
     services: [],
     activeServiceId: null,
     idleSleepMinutes: DEFAULT_IDLE_SLEEP_MINUTES,
+    healthPollMinutes: DEFAULT_HEALTH_POLL_MINUTES,
     updatedAt: nowIso(),
   };
 }
@@ -48,13 +61,19 @@ export class TabDockStore {
   searchQuery = $state('');
   stageMode = $state<StageMode>('surface');
   idleSleepMinutes = $state<number>(DEFAULT_IDLE_SLEEP_MINUTES);
+  healthPollMinutes = $state<number>(DEFAULT_HEALTH_POLL_MINUTES);
   loaded = $state(false);
   errorMessage = $state<string | null>(null);
   healthByServiceId = $state<Record<string, ServiceHealthState>>({});
+  metricsByServiceId = $state<Record<string, InternalServiceMetrics>>({});
+  systemMetrics = $state<ProcessResourceMetrics | null>(null);
 
   private readonly adapters: WorkspaceAdapters;
   private lastActiveAtByServiceId: Record<string, number> = {};
+  private liveStartedAtByServiceId: Record<string, number> = {};
+  private bufferedMetricsEvents: MetricsEventV1[] = [];
   private idleTimerId: ReturnType<typeof setInterval> | null = null;
+  private healthTimerId: ReturnType<typeof setInterval> | null = null;
   private stageModeBeforePalette: StageMode = 'surface';
 
   constructor(adapters: WorkspaceAdapters) {
@@ -89,12 +108,70 @@ export class TabDockStore {
     Object.values(this.healthByServiceId).some((entry) => entry.status === 'checking')
   );
 
+  workspaceMetrics = $derived.by<WorkspaceMetricsSummary>(() => {
+    let pinnedServices = 0;
+    let embedServices = 0;
+    let tabServices = 0;
+    let reachableServices = 0;
+    let unreachableServices = 0;
+    let totalIdleSleeps = 0;
+
+    for (const svc of this.services) {
+      if (svc.pinned) pinnedServices += 1;
+      if (svc.openMode === 'embed') embedServices += 1;
+      else tabServices += 1;
+
+      const health = this.healthByServiceId[svc.id];
+      if (health?.status === 'reachable') reachableServices += 1;
+      else if (health?.status === 'unreachable') unreachableServices += 1;
+
+      totalIdleSleeps += this.metricsByServiceId[svc.id]?.idleSleepCount ?? 0;
+    }
+
+    const totalServices = this.services.length;
+    const liveServices = this.liveCount;
+    return {
+      totalServices,
+      liveServices,
+      sleepingServices: Math.max(0, totalServices - liveServices),
+      pinnedServices,
+      embedServices,
+      tabServices,
+      reachableServices,
+      unreachableServices,
+      totalIdleSleeps,
+    };
+  });
+
   getSurfaceStatus(serviceId: string): SurfaceStatus {
     return this.mountedIds.includes(serviceId) ? 'live' : 'sleeping';
   }
 
   getServiceHealth(serviceId: string): ServiceHealthState {
     return this.healthByServiceId[serviceId] ?? { status: 'unknown', checkedAt: null };
+  }
+
+  getServiceMetrics(serviceId: string, nowMs = Date.now()): ServiceMetrics {
+    return toServiceMetrics(
+      serviceId,
+      this.metricsByServiceId[serviceId],
+      this.liveStartedAtByServiceId[serviceId],
+      nowMs
+    );
+  }
+
+  async refreshSystemMetrics(): Promise<ProcessResourceMetrics | null> {
+    if (!this.adapters.systemMetrics) {
+      this.systemMetrics = null;
+      return null;
+    }
+    try {
+      const sampled = await this.adapters.systemMetrics.collectAppMetrics();
+      this.systemMetrics = sampled;
+      return sampled;
+    } catch {
+      return this.systemMetrics;
+    }
   }
 
   async checkServiceHealth(serviceId: string): Promise<ServiceHealthState> {
@@ -114,17 +191,42 @@ export class TabDockStore {
         status: result.reachable ? 'reachable' : 'unreachable',
         checkedAt: result.checkedAt,
         ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
+        ...(result.dnsMs !== undefined ? { dnsMs: result.dnsMs } : {}),
+        ...(result.tcpMs !== undefined ? { tcpMs: result.tcpMs } : {}),
         ...(result.error !== undefined ? { error: result.error } : {}),
       };
       this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: next };
+      await this.recordMetricsEvents([
+        {
+          type: 'health',
+          serviceId,
+          checkedAt: result.checkedAt,
+          reachable: result.reachable,
+          ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
+          ...(result.dnsMs !== undefined ? { dnsMs: result.dnsMs } : {}),
+          ...(result.tcpMs !== undefined ? { tcpMs: result.tcpMs } : {}),
+          ...(result.error !== undefined ? { error: result.error } : {}),
+        },
+      ]);
       return next;
     } catch (err) {
+      const checkedAt = nowIso();
+      const error = err instanceof Error ? err.message : 'Health check failed';
       const next: ServiceHealthState = {
         status: 'unreachable',
-        checkedAt: nowIso(),
-        error: err instanceof Error ? err.message : 'Health check failed',
+        checkedAt,
+        error,
       };
       this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: next };
+      await this.recordMetricsEvents([
+        {
+          type: 'health',
+          serviceId,
+          checkedAt,
+          reachable: false,
+          error,
+        },
+      ]);
       return next;
     }
   }
@@ -138,9 +240,53 @@ export class TabDockStore {
     const stored = await this.adapters.storage.load();
     const snapshot = stored ?? createDefaultSnapshot();
     this.applySnapshot(snapshot);
+    await this.loadPersistedMetrics();
     // INVARIANT: Sync declarativeNetRequest rules before mounting iframes so initial sub_frame requests are unblocked.
     await this.syncFramePolicies();
     this.loaded = true;
+  }
+
+  private async loadPersistedMetrics(): Promise<void> {
+    if (!this.adapters.metricsStorage) return;
+    try {
+      const events = await this.adapters.metricsStorage.loadEvents();
+      const validIds = this.services.map((s) => s.id);
+      const compacted = compactMetricsEvents(events, validIds);
+      this.bufferedMetricsEvents = compacted;
+
+      let nextMetrics: Record<string, InternalServiceMetrics> = {};
+      for (const event of compacted) {
+        nextMetrics = applyMetricsEvent(nextMetrics, event);
+      }
+      this.metricsByServiceId = nextMetrics;
+    } catch {
+      // Non-fatal: metrics hydration must never block workspace loading.
+    }
+  }
+
+  private async recordMetricsEvents(events: MetricsEventV1[]): Promise<void> {
+    if (events.length === 0) return;
+
+    let nextMetrics = this.metricsByServiceId;
+    for (const event of events) {
+      nextMetrics = applyMetricsEvent(nextMetrics, event);
+    }
+    this.metricsByServiceId = nextMetrics;
+
+    if (!this.adapters.metricsStorage) return;
+    this.bufferedMetricsEvents = [...this.bufferedMetricsEvents, ...events];
+
+    if (
+      this.bufferedMetricsEvents.length > MAX_METRICS_EVENTS &&
+      this.adapters.metricsStorage.compactEvents
+    ) {
+      const validIds = this.services.map((s) => s.id);
+      this.bufferedMetricsEvents = compactMetricsEvents(this.bufferedMetricsEvents, validIds);
+      await this.adapters.metricsStorage.compactEvents(this.bufferedMetricsEvents);
+      return;
+    }
+
+    await this.adapters.metricsStorage.appendEvents(events);
   }
 
   private applySnapshot(snapshot: WorkspaceSnapshotV1): void {
@@ -153,6 +299,12 @@ export class TabDockStore {
       snapshot.idleSleepMinutes >= 0
         ? Math.floor(snapshot.idleSleepMinutes)
         : DEFAULT_IDLE_SLEEP_MINUTES;
+    this.healthPollMinutes =
+      typeof snapshot.healthPollMinutes === 'number' &&
+      Number.isFinite(snapshot.healthPollMinutes) &&
+      snapshot.healthPollMinutes >= 0
+        ? Math.floor(snapshot.healthPollMinutes)
+        : DEFAULT_HEALTH_POLL_MINUTES;
     this.applyMountedFromSnapshot(snapshot);
   }
 
@@ -160,6 +312,7 @@ export class TabDockStore {
     const initialMounted: string[] = [];
     const now = Date.now();
     this.lastActiveAtByServiceId = {};
+    this.liveStartedAtByServiceId = {};
     for (const svc of snapshot.services) {
       if (
         svc.openMode === 'embed' &&
@@ -168,6 +321,7 @@ export class TabDockStore {
       ) {
         initialMounted.push(svc.id);
         this.lastActiveAtByServiceId[svc.id] = now;
+        this.liveStartedAtByServiceId[svc.id] = now;
       }
     }
     this.mountedIds = initialMounted;
@@ -180,6 +334,7 @@ export class TabDockStore {
       services: $state.snapshot(this.services),
       activeServiceId: this.activeServiceId,
       idleSleepMinutes: this.idleSleepMinutes,
+      healthPollMinutes: this.healthPollMinutes,
       updatedAt: nowIso(),
     };
   }
@@ -205,14 +360,22 @@ export class TabDockStore {
 
     if (target.openMode === 'tab') {
       await this.adapters.tabCapture.openExternalTab(target.url);
+      await this.recordMetricsEvents([
+        { type: 'lifecycle', serviceId: target.id, action: 'activate', at: nowIso() },
+      ]);
       await this.persist();
       return;
     }
 
+    const nowMs = Date.now();
     if (!this.mountedIds.includes(target.id)) {
       this.mountedIds = [...this.mountedIds, target.id];
+      this.liveStartedAtByServiceId[target.id] = nowMs;
     }
-    this.touchService(target.id);
+    this.touchService(target.id, nowMs);
+    await this.recordMetricsEvents([
+      { type: 'lifecycle', serviceId: target.id, action: 'activate', at: nowIso() },
+    ]);
     await this.persist();
   }
 
@@ -249,8 +412,13 @@ export class TabDockStore {
     // INVARIANT: Persist and sync DNR rules before mounting the iframe.
     await this.persist(true);
     if (openMode === 'embed') {
+      const nowMs = Date.now();
       this.mountedIds = [...this.mountedIds, item.id];
-      this.touchService(item.id);
+      this.liveStartedAtByServiceId[item.id] = nowMs;
+      this.touchService(item.id, nowMs);
+      await this.recordMetricsEvents([
+        { type: 'lifecycle', serviceId: item.id, action: 'activate', at: nowIso() },
+      ]);
     }
     return item;
   }
@@ -348,10 +516,16 @@ export class TabDockStore {
     this.services = this.services.filter((s) => s.id !== serviceId);
     this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
     delete this.lastActiveAtByServiceId[serviceId];
+    delete this.liveStartedAtByServiceId[serviceId];
     if (serviceId in this.healthByServiceId) {
       const nextHealth = { ...this.healthByServiceId };
       delete nextHealth[serviceId];
       this.healthByServiceId = nextHealth;
+    }
+    if (serviceId in this.metricsByServiceId) {
+      const nextMetrics = { ...this.metricsByServiceId };
+      delete nextMetrics[serviceId];
+      this.metricsByServiceId = nextMetrics;
     }
     if (this.editingServiceId === serviceId) {
       this.editingServiceId = null;
@@ -379,19 +553,44 @@ export class TabDockStore {
 
     const updated = this.services.find((s) => s.id === serviceId);
     if (updated?.pinned && updated.openMode === 'embed' && !this.mountedIds.includes(serviceId)) {
+      const nowMs = Date.now();
       this.mountedIds = [...this.mountedIds, serviceId];
-      this.touchService(serviceId);
+      this.liveStartedAtByServiceId[serviceId] = nowMs;
+      this.touchService(serviceId, nowMs);
+      await this.recordMetricsEvents([
+        { type: 'lifecycle', serviceId, action: 'activate', at: nowIso() },
+      ]);
     } else if (updated && !updated.pinned) {
       this.touchService(serviceId);
     }
     await this.persist();
   }
 
+  private consumeLiveDurationMs(serviceId: string, nowMs = Date.now()): number | undefined {
+    const startedAt = this.liveStartedAtByServiceId[serviceId];
+    delete this.liveStartedAtByServiceId[serviceId];
+    if (startedAt === undefined) return undefined;
+    return Math.max(0, nowMs - startedAt);
+  }
+
   async sleepService(serviceId: string): Promise<void> {
+    const wasLive = this.mountedIds.includes(serviceId);
     this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
     delete this.lastActiveAtByServiceId[serviceId];
+    const liveDurationMs = this.consumeLiveDurationMs(serviceId);
     if (this.activeServiceId === serviceId) {
       this.activeServiceId = null;
+    }
+    if (wasLive) {
+      await this.recordMetricsEvents([
+        {
+          type: 'lifecycle',
+          serviceId,
+          action: 'sleep',
+          at: nowIso(),
+          ...(liveDurationMs !== undefined ? { liveDurationMs } : {}),
+        },
+      ]);
     }
     await this.persist();
   }
@@ -400,15 +599,28 @@ export class TabDockStore {
     const pinnedLiveIds = this.services
       .filter((s) => s.pinned && s.openMode === 'embed')
       .map((s) => s.id);
+    const nowMs = Date.now();
+    const timestamp = nowIso();
+    const events: MetricsEventV1[] = [];
+
     for (const id of this.mountedIds) {
       if (!pinnedLiveIds.includes(id)) {
         delete this.lastActiveAtByServiceId[id];
+        const liveDurationMs = this.consumeLiveDurationMs(id, nowMs);
+        events.push({
+          type: 'lifecycle',
+          serviceId: id,
+          action: 'sleep',
+          at: timestamp,
+          ...(liveDurationMs !== undefined ? { liveDurationMs } : {}),
+        });
       }
     }
     this.mountedIds = this.mountedIds.filter((id) => pinnedLiveIds.includes(id));
     if (this.activeServiceId && !pinnedLiveIds.includes(this.activeServiceId)) {
       this.activeServiceId = null;
     }
+    await this.recordMetricsEvents(events);
     await this.persist();
   }
 
@@ -442,15 +654,57 @@ export class TabDockStore {
 
     if (toSleep.length === 0) return [];
 
+    const timestamp = nowIso();
+    const events: MetricsEventV1[] = [];
     this.mountedIds = this.mountedIds.filter((id) => !toSleep.includes(id));
     for (const id of toSleep) {
       delete this.lastActiveAtByServiceId[id];
+      const liveDurationMs = this.consumeLiveDurationMs(id, nowMs);
+      events.push({
+        type: 'lifecycle',
+        serviceId: id,
+        action: 'idle-sleep',
+        at: timestamp,
+        ...(liveDurationMs !== undefined ? { liveDurationMs } : {}),
+      });
     }
     if (this.activeServiceId && toSleep.includes(this.activeServiceId)) {
       this.activeServiceId = null;
     }
+    await this.recordMetricsEvents(events);
     await this.persist();
     return toSleep;
+  }
+
+  async setHealthPollMinutes(minutes: number): Promise<void> {
+    const normalized = Number.isFinite(minutes)
+      ? Math.max(0, Math.floor(minutes))
+      : DEFAULT_HEALTH_POLL_MINUTES;
+    this.healthPollMinutes = normalized;
+    if (this.healthTimerId !== null) {
+      this.startHealthMonitor();
+    }
+    await this.persist();
+  }
+
+  startHealthMonitor(overrideIntervalMs?: number): () => void {
+    this.stopHealthMonitor();
+    const intervalMs =
+      overrideIntervalMs ?? (this.healthPollMinutes > 0 ? this.healthPollMinutes * 60_000 : 0);
+    if (intervalMs <= 0) {
+      return () => this.stopHealthMonitor();
+    }
+    this.healthTimerId = setInterval(() => {
+      void this.checkAllServicesHealth();
+    }, intervalMs);
+    return () => this.stopHealthMonitor();
+  }
+
+  stopHealthMonitor(): void {
+    if (this.healthTimerId !== null) {
+      clearInterval(this.healthTimerId);
+      this.healthTimerId = null;
+    }
   }
 
   startIdleMonitor(intervalMs = 30_000): () => void {

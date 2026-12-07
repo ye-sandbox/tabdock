@@ -1,4 +1,5 @@
 import {
+  DEFAULT_HEALTH_POLL_MINUTES,
   DEFAULT_IDLE_SLEEP_MINUTES,
   type OpenMode,
   type ServiceGroup,
@@ -205,6 +206,17 @@ export function parseWorkspaceSnapshotJson(raw: string): WorkspaceSnapshotV1 {
             throw new Error('Invalid backup: "idleSleepMinutes" must be a non-negative number.');
           })();
 
+  const healthPollMinutes =
+    parsed.healthPollMinutes === undefined
+      ? DEFAULT_HEALTH_POLL_MINUTES
+      : typeof parsed.healthPollMinutes === 'number' &&
+          Number.isFinite(parsed.healthPollMinutes) &&
+          parsed.healthPollMinutes >= 0
+        ? Math.floor(parsed.healthPollMinutes)
+        : (() => {
+            throw new Error('Invalid backup: "healthPollMinutes" must be a non-negative number.');
+          })();
+
   const rawActiveId = parsed.activeServiceId;
   if (rawActiveId !== undefined && rawActiveId !== null && typeof rawActiveId !== 'string') {
     throw new Error('Invalid backup: "activeServiceId" must be a string or null.');
@@ -220,6 +232,7 @@ export function parseWorkspaceSnapshotJson(raw: string): WorkspaceSnapshotV1 {
     services,
     activeServiceId,
     idleSleepMinutes,
+    healthPollMinutes,
     updatedAt:
       typeof parsed.updatedAt === 'string' && parsed.updatedAt
         ? parsed.updatedAt

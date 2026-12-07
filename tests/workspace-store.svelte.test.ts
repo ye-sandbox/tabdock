@@ -375,4 +375,110 @@ describe('TabDockStore', () => {
 
     cleanup();
   });
+
+  it('tracks bounded health history, lifecycle metrics, JSONL persistence, and health polling', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T17:00:00.000Z'));
+
+    const persistedEvents: import('../src/core/types').MetricsEventV1[] = [];
+    const { adapters } = createMemoryAdapters();
+    let probeCount = 0;
+
+    adapters.healthCheck = {
+      async checkUrl() {
+        probeCount += 1;
+        return {
+          reachable: probeCount % 5 !== 0,
+          checkedAt: new Date().toISOString(),
+          latencyMs: probeCount * 10,
+          dnsMs: 2,
+          tcpMs: probeCount * 10 - 2,
+        };
+      },
+    };
+    adapters.metricsStorage = {
+      async loadEvents() {
+        return [...persistedEvents];
+      },
+      async appendEvents(events) {
+        persistedEvents.push(...events);
+      },
+      async compactEvents(events) {
+        persistedEvents.splice(0, persistedEvents.length, ...events);
+      },
+    };
+    adapters.systemMetrics = {
+      async collectAppMetrics() {
+        return {
+          rssBytes: 128 * 1024 * 1024,
+          cpuPercent: 3.5,
+          processCount: 4,
+          sampledAt: new Date().toISOString(),
+        };
+      },
+    };
+
+    let cleanup!: () => void;
+    try {
+      await new Promise<void>((resolve) => {
+        cleanup = $effect.root(() => {
+          void (async () => {
+            const store = new TabDockStore(adapters);
+            await store.load();
+            await store.setIdleSleepMinutes(5);
+            await store.setHealthPollMinutes(2);
+
+            const svc = await store.addService({
+              groupId: 'group-homelab',
+              name: 'Grafana',
+              url: 'http://192.168.1.10:3000',
+            });
+
+            // Simulate 35 health checks to verify 30-sample ring buffer cap
+            for (let i = 0; i < 35; i += 1) {
+              await store.checkServiceHealth(svc.id);
+            }
+            flushSync();
+
+            const afterHealth = store.getServiceMetrics(svc.id);
+            expect(afterHealth.healthHistory).toHaveLength(30);
+            expect(afterHealth.uptimePercent).toBe(80);
+            expect(afterHealth.avgLatencyMs).toBeGreaterThan(0);
+            expect(afterHealth.p95LatencyMs).toBeGreaterThanOrEqual(afterHealth.avgLatencyMs ?? 0);
+
+            // Advance 5 minutes -> triggers idle sleep and 2 health polls (2m, 4m)
+            const stopHealth = store.startHealthMonitor();
+            const stopIdle = store.startIdleMonitor(60_000);
+
+            await vi.advanceTimersByTimeAsync(5 * 60_000);
+            flushSync();
+
+            const afterSleep = store.getServiceMetrics(svc.id);
+            expect(afterSleep.idleSleepCount).toBe(1);
+            expect(afterSleep.accumulatedLiveMs).toBeGreaterThanOrEqual(5 * 60_000);
+            expect(probeCount).toBe(37);
+            expect(store.workspaceMetrics.totalIdleSleeps).toBe(1);
+
+            const sys = await store.refreshSystemMetrics();
+            expect(sys?.processCount).toBe(4);
+            expect(store.systemMetrics?.rssBytes).toBe(128 * 1024 * 1024);
+
+            // Re-hydrate a second store from persisted JSONL events
+            const rehydrated = new TabDockStore(adapters);
+            await rehydrated.load();
+            expect(rehydrated.getServiceMetrics(svc.id).healthHistory).toHaveLength(30);
+            expect(rehydrated.getServiceMetrics(svc.id).idleSleepCount).toBe(1);
+
+            stopHealth();
+            stopIdle();
+            resolve();
+          })();
+        });
+      });
+
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
