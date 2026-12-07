@@ -8,7 +8,15 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   ...svelte.configs.recommended,
   {
-    ignores: ['dist/**', 'node_modules/**', '.wxt/**', '.output/**', 'web-ext-artifacts/**'],
+    ignores: [
+      'dist/**',
+      'dist-tauri/**',
+      'node_modules/**',
+      '.wxt/**',
+      '.output/**',
+      'web-ext-artifacts/**',
+      'src-tauri/**',
+    ],
   },
   {
     files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],

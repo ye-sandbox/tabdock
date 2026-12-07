@@ -1,0 +1,16 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  root: 'tauri',
+  plugins: [tailwindcss(), svelte()],
+  server: {
+    port: 1420,
+    strictPort: true,
+  },
+  build: {
+    outDir: '../dist-tauri',
+    emptyOutDir: true,
+  },
+});

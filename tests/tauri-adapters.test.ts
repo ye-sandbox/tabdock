@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createTauriAdapters, type TauriInvoker } from '../src/adapters/tauri';
+import type { WorkspaceSnapshotV1 } from '../src/core/types';
+
+function createMockInvoker(
+  impl: (command: string, args?: Record<string, unknown>) => Promise<unknown>
+) {
+  const spy = vi.fn(impl);
+  const invoker: TauriInvoker = <T>(command: string, args?: Record<string, unknown>) =>
+    spy(command, args) as Promise<T>;
+  return { spy, invoker };
+}
+
+describe('Tauri adapters', () => {
+  it('loads and saves WorkspaceSnapshotV1 via IPC commands', async () => {
+    const now = '2026-12-07T16:00:00.000Z';
+    let persisted: WorkspaceSnapshotV1 | null = null;
+
+    const { spy, invoker } = createMockInvoker(async (command, args) => {
+      if (command === 'load_workspace') {
+        return persisted;
+      }
+      if (command === 'save_workspace') {
+        persisted = (args?.snapshot as WorkspaceSnapshotV1) ?? null;
+        return undefined;
+      }
+      return undefined;
+    });
+
+    const adapters = createTauriAdapters(invoker);
+    expect(await adapters.storage.load()).toBeNull();
+
+    const snapshot: WorkspaceSnapshotV1 = {
+      version: 1,
+      groups: [{ id: 'g1', name: 'Homelab', collapsed: false, order: 0 }],
+      services: [],
+      activeServiceId: null,
+      updatedAt: now,
+    };
+
+    await adapters.storage.save(snapshot);
+    expect(await adapters.storage.load()).toEqual(snapshot);
+    expect(spy).toHaveBeenCalledWith('save_workspace', { snapshot });
+  });
+
+  it('forwards surface host, external URL, focus, and health checks to Tauri commands', async () => {
+    const { spy, invoker } = createMockInvoker(async (command) => {
+      if (command === 'check_service_health') {
+        return {
+          reachable: true,
+          checkedAt: 'now',
+          latencyMs: 12,
+        };
+      }
+      return undefined;
+    });
+
+    const adapters = createTauriAdapters(invoker);
+    const bounds = { x: 260, y: 0, width: 1020, height: 840 };
+
+    await adapters.surfaceHost.openSurface('svc-1', 'https://grafana.lan/', bounds);
+    await adapters.surfaceHost.focusSurface('svc-1', bounds);
+    await adapters.surfaceHost.hideSurface('svc-1');
+    await adapters.surfaceHost.closeSurface('svc-1');
+    await adapters.tabCapture.openExternalTab('https://grafana.lan/');
+    await adapters.tabCapture.focusOrOpenWorkspace();
+
+    const health = await adapters.healthCheck?.checkUrl('https://grafana.lan/');
+
+    expect(health?.reachable).toBe(true);
+    expect(health?.latencyMs).toBe(12);
+    expect(health?.checkedAt).not.toBe('now');
+    expect(spy).toHaveBeenCalledWith('open_service_webview', {
+      serviceId: 'svc-1',
+      url: 'https://grafana.lan/',
+      bounds,
+    });
+    expect(spy).toHaveBeenCalledWith('focus_service_webview', {
+      serviceId: 'svc-1',
+      bounds,
+    });
+    expect(spy).toHaveBeenCalledWith('hide_service_webview', { serviceId: 'svc-1' });
+    expect(spy).toHaveBeenCalledWith('close_service_webview', { serviceId: 'svc-1' });
+    expect(spy).toHaveBeenCalledWith('open_external_url', { url: 'https://grafana.lan/' });
+    expect(spy).toHaveBeenCalledWith('focus_main_window', undefined);
+  });
+
+  it('returns unreachable result when health check IPC rejects', async () => {
+    const { invoker } = createMockInvoker(async () => {
+      throw new Error('Connection refused');
+    });
+
+    const adapters = createTauriAdapters(invoker);
+    const result = await adapters.healthCheck?.checkUrl('http://localhost:9999');
+
+    expect(result?.reachable).toBe(false);
+    expect(result?.error).toBe('Connection refused');
+  });
+});

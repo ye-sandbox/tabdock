@@ -6,11 +6,13 @@
 # High-frequency junk
 node_modules/
 dist/
+dist-tauri/
 build/
 .output/
 .wxt/
 web-ext-artifacts/
 coverage/
+src-tauri/target/
 *.log
 
 # OS / IDE / agent scratch

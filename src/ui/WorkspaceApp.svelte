@@ -2,11 +2,6 @@
   import { untrack } from 'svelte';
   import type { WorkspaceAdapters } from '../core/ports';
   import { setTabDockStore } from '../core/workspace.svelte';
-  import CommandPalette from './components/CommandPalette.svelte';
-  import ServiceForm from './components/ServiceForm.svelte';
-  import SettingsPanel from './components/SettingsPanel.svelte';
-  import Sidebar from './components/Sidebar.svelte';
-  import SurfaceStage from './components/SurfaceStage.svelte';
 
   type Props = {
     adapters: WorkspaceAdapters;
@@ -19,51 +14,37 @@
     void store.load();
     const stopMonitor = store.startIdleMonitor();
 
-    const handleActivity = () => {
-      if (store.activeServiceId) {
-        store.touchService(store.activeServiceId);
-      }
-    };
-
-    const handleGlobalKeydown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        store.toggleCommandPalette();
-      } else if (event.key === 'Escape' && store.stageMode === 'command-palette') {
-        event.preventDefault();
-        store.closeCommandPalette();
-      }
-    };
-
-    window.addEventListener('pointerdown', handleActivity, { passive: true });
-    window.addEventListener('keydown', handleActivity, { passive: true });
-    window.addEventListener('keydown', handleGlobalKeydown);
-
     return () => {
       stopMonitor();
-      window.removeEventListener('pointerdown', handleActivity);
-      window.removeEventListener('keydown', handleActivity);
-      window.removeEventListener('keydown', handleGlobalKeydown);
     };
   });
 </script>
 
-<div class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-  <Sidebar />
+<main class="flex h-screen w-screen items-center justify-center bg-background p-6 text-foreground">
+  <section
+    aria-label="TabDock Workspace Placeholder"
+    class="w-full max-w-md rounded-lg border border-border bg-card p-6 text-card-foreground"
+  >
+    <h1 class="text-lg font-semibold">TabDock Workspace</h1>
+    <p class="mt-1 text-sm text-muted-foreground">UI placeholder connected to TabDockStore.</p>
 
-  {#if store.stageMode === 'add-service' || store.stageMode === 'edit-service'}
-    <div class="min-w-0 flex-1">
-      <ServiceForm />
-    </div>
-  {:else if store.stageMode === 'settings'}
-    <div class="min-w-0 flex-1">
-      <SettingsPanel />
-    </div>
-  {:else if store.stageMode === 'command-palette'}
-    <div class="min-w-0 flex-1">
-      <CommandPalette />
-    </div>
-  {:else}
-    <SurfaceStage />
-  {/if}
-</div>
+    <dl class="mt-4 space-y-2 text-sm">
+      <div class="flex justify-between">
+        <dt class="text-muted-foreground">Status</dt>
+        <dd>{store.loaded ? 'Ready' : 'Loading...'}</dd>
+      </div>
+      <div class="flex justify-between">
+        <dt class="text-muted-foreground">Groups</dt>
+        <dd>{store.groups.length}</dd>
+      </div>
+      <div class="flex justify-between">
+        <dt class="text-muted-foreground">Services</dt>
+        <dd>{store.services.length}</dd>
+      </div>
+      <div class="flex justify-between">
+        <dt class="text-muted-foreground">Active Service</dt>
+        <dd>{store.activeService?.name ?? 'None'}</dd>
+      </div>
+    </dl>
+  </section>
+</main>

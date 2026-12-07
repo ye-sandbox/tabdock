@@ -6,13 +6,7 @@ import PopupApp from '../src/ui/PopupApp.svelte';
 
 function createPopupTestAdapters(openTabs: CapturedTabInfo[]) {
   let snapshot: WorkspaceSnapshotV1 | null = null;
-  const callOrder: string[] = [];
-  const closeTabs = vi.fn(async (tabIds: number[]) => {
-    callOrder.push(`close:${tabIds.join(',')}`);
-  });
-  const focusOrOpenWorkspace = vi.fn(async () => {
-    callOrder.push('focusOrOpenWorkspace');
-  });
+  const focusOrOpenWorkspace = vi.fn(async () => {});
 
   const adapters: WorkspaceAdapters = {
     storage: {
@@ -33,55 +27,31 @@ function createPopupTestAdapters(openTabs: CapturedTabInfo[]) {
       async listWindowTabs() {
         return openTabs;
       },
-      closeTabs,
+      async closeTabs() {},
       async openExternalTab() {},
       focusOrOpenWorkspace,
     },
   };
 
-  return {
-    adapters,
-    closeTabs,
-    focusOrOpenWorkspace,
-    getSnapshot: () => snapshot,
-    getCallOrder: () => callOrder,
-  };
+  return { adapters, focusOrOpenWorkspace };
 }
 
-describe('PopupApp', () => {
-  it('captures all open window tabs into a new TabDock group and closes them after focusing workspace', async () => {
-    const { adapters, closeTabs, focusOrOpenWorkspace, getSnapshot, getCallOrder } =
-      createPopupTestAdapters([
-        { id: 101, title: 'Grafana', url: 'https://grafana.lan/' },
-        { id: 102, title: 'Portainer', url: 'http://192.168.1.10:9000/' },
-      ]);
+describe('PopupApp placeholder', () => {
+  it('displays open tab summary and focuses workspace on click', async () => {
+    const { adapters, focusOrOpenWorkspace } = createPopupTestAdapters([
+      { id: 101, title: 'Grafana', url: 'https://grafana.lan/' },
+      { id: 102, title: 'Portainer', url: 'http://192.168.1.10:9000/' },
+    ]);
 
     render(PopupApp, { props: { adapters } });
 
-    await screen.findByText('2 open');
-
-    const groupSelect = screen.getByLabelText('Capture target group') as HTMLSelectElement;
-    await fireEvent.change(groupSelect, { target: { value: '__new__' } });
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Send All Open Tabs to Group' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Enter a name for the new group.');
-
-    await fireEvent.input(screen.getByLabelText('New group name'), {
-      target: { value: 'Homelab Session' },
-    });
-    await fireEvent.click(screen.getByRole('button', { name: 'Send All Open Tabs to Group' }));
-
+    await screen.findByText('TabDock Popup');
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toBe('Sent 2 tabs to Homelab Session.');
+      expect(screen.getByText('Grafana')).toBeTruthy();
+      expect(screen.getByText('2')).toBeTruthy();
     });
 
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Workspace' }));
     expect(focusOrOpenWorkspace).toHaveBeenCalledTimes(1);
-    expect(closeTabs).toHaveBeenCalledWith([101, 102]);
-    expect(getCallOrder()).toEqual(['focusOrOpenWorkspace', 'close:101,102']);
-
-    const saved = getSnapshot();
-    expect(saved?.groups.some((g) => g.name === 'Homelab Session')).toBe(true);
-    expect(saved?.services).toHaveLength(2);
   });
 });

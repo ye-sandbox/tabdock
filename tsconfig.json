@@ -23,8 +23,10 @@
     ".wxt/wxt.d.ts",
     "src",
     "entrypoints",
+    "tauri",
     "tests",
     "wxt.config.ts",
+    "vite.tauri.config.ts",
     "vitest.config.ts",
     "svelte.config.js",
     "eslint.config.js"

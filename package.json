@@ -12,6 +12,10 @@
     "dev:firefox": "wxt -b firefox --mv3",
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox --mv3",
+    "dev:tauri-frontend": "vite --config vite.tauri.config.ts",
+    "build:tauri-frontend": "vite build --config vite.tauri.config.ts",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "postinstall": "wxt prepare",
     "check": "svelte-check --fail-on-warnings && tsc --noEmit",
     "lint": "prettier --check . && eslint .",
@@ -20,6 +24,7 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.83.0",
+    "@tauri-apps/api": "2.13.0",
     "bits-ui": "^2.22.0",
     "svelte": "^5.59.2"
   },
@@ -27,6 +32,7 @@
     "@eslint/js": "^9.21.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "2.13.0",
     "@testing-library/svelte": "^5.4.2",
     "@types/chrome": "^0.0.308",
     "@types/node": "^22.13.8",
