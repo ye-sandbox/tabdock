@@ -7,13 +7,7 @@
 
 ## Active Task
 
-### [03.3] Phase 2 Bitwarden / Vaultwarden CLI (`bw` / `rbw`) Rust bridge + active WebView autofill & TOTP copy
-
-Implement the Tauri v2 Rust bridge for `bw` / `rbw` CLI credential lookup and TOTP copy/autofill for the active service WebView.
-
-- [ ] Implement Rust IPC commands (`src-tauri/`) for `bw` / `rbw` status, search, credential fetch, and TOTP copy.
-- [ ] Add `VaultAdapter` port (`src/core/ports.ts`) and Tauri adapter (`src/adapters/tauri/`).
-- [ ] Wire vault credential lookup / TOTP copy into `WorkspaceApp.svelte` without overlapping child WebViews, with Vitest coverage.
+_(No active task — all planned roadmap items are complete; ready for next milestone or `[99.1]` release wrap-up on human instruction.)_
 
 ---
 
@@ -29,6 +23,7 @@ Implement the Tauri v2 Rust bridge for `bw` / `rbw` CLI credential lookup and TO
 | [02.1] | Service Health Indicator & Keyboard Command Palette (`Ctrl+K`)      | `fc1d94f` | 2026-12-07 |
 | [03.1] | Phase 2 Tauri v2 Desktop Shell (`cargo check` deferred: no Rust)    | `045ebb0` | 2026-12-07 |
 | [03.2] | Workspace & Popup UI wired to `TabDockStore` & `TauriSurfaceHost`   | `bd29900` | 2026-12-07 |
+| [03.3] | Bitwarden / rbw Rust bridge, `VaultAdapter`, & `VaultPanel`         | `ae9a329` | 2026-12-07 |
 
 ---
 
