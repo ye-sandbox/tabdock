@@ -1,10 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
-import type { WorkspaceAdapters } from '../src/core/ports';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import type { SurfaceHostAdapter, WorkspaceAdapters } from '../src/core/ports';
 import type { WorkspaceSnapshotV1 } from '../src/core/types';
 import WorkspaceApp from '../src/ui/WorkspaceApp.svelte';
 
-function createTestAdapters(initialSnapshot: WorkspaceSnapshotV1 | null = null): WorkspaceAdapters {
+function createTestAdapters(
+  initialSnapshot: WorkspaceSnapshotV1 | null = null,
+  surfaceHost?: SurfaceHostAdapter
+): WorkspaceAdapters {
   let snapshot: WorkspaceSnapshotV1 | null = initialSnapshot;
 
   return {
@@ -30,11 +33,12 @@ function createTestAdapters(initialSnapshot: WorkspaceSnapshotV1 | null = null):
       async openExternalTab() {},
       async focusOrOpenWorkspace() {},
     },
+    ...(surfaceHost ? { surfaceHost } : {}),
   };
 }
 
-describe('WorkspaceApp placeholder', () => {
-  it('loads TabDockStore and renders workspace summary', async () => {
+describe('WorkspaceApp', () => {
+  it('renders sidebar groups, iframe stage, and non-overlapping stage modes in extension mode', async () => {
     const now = '2026-12-07T15:00:00.000Z';
     const adapters = createTestAdapters({
       version: 1,
@@ -58,10 +62,98 @@ describe('WorkspaceApp placeholder', () => {
 
     render(WorkspaceApp, { props: { adapters } });
 
-    await screen.findByText('TabDock Workspace');
+    await screen.findByText('Homelab');
     await waitFor(() => {
-      expect(screen.getByText('Ready')).toBeTruthy();
-      expect(screen.getByText('Grafana')).toBeTruthy();
+      const iframe = screen.getByTitle('Grafana') as HTMLIFrameElement;
+      expect(iframe.src).toBe('https://grafana.lan/');
     });
+
+    // Switching to Settings hides the surface stage (non-overlapping invariant)
+    await fireEvent.click(screen.getByRole('button', { name: 'Workspace Settings' }));
+    await screen.findByText('Idle Auto-Sleep');
+    expect(screen.queryByTitle('Grafana')).toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to Stage' }));
+    await waitFor(() => {
+      expect(screen.getByTitle('Grafana')).toBeTruthy();
+    });
+  });
+
+  it('wires TauriSurfaceHostAdapter open, hide, and close lifecycle without overlapping stages', async () => {
+    const now = '2026-12-07T15:00:00.000Z';
+    const surfaceHost: SurfaceHostAdapter = {
+      openSurface: vi.fn(async () => {}),
+      focusSurface: vi.fn(async () => {}),
+      hideSurface: vi.fn(async () => {}),
+      closeSurface: vi.fn(async () => {}),
+    };
+
+    const originalGetRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = () =>
+      ({
+        left: 288,
+        top: 0,
+        width: 992,
+        height: 840,
+        right: 1280,
+        bottom: 840,
+        x: 288,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    try {
+      const adapters = createTestAdapters(
+        {
+          version: 1,
+          groups: [{ id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 }],
+          services: [
+            {
+              id: 'svc-grafana',
+              groupId: 'group-homelab',
+              name: 'Grafana',
+              url: 'https://grafana.lan/',
+              pinned: false,
+              openMode: 'embed',
+              sleepPolicy: 'idle',
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+          activeServiceId: 'svc-grafana',
+          updatedAt: now,
+        },
+        surfaceHost
+      );
+
+      render(WorkspaceApp, { props: { adapters } });
+
+      await waitFor(() => {
+        expect(surfaceHost.openSurface).toHaveBeenCalledWith(
+          'svc-grafana',
+          'https://grafana.lan/',
+          {
+            x: 288,
+            y: 0,
+            width: 992,
+            height: 840,
+          }
+        );
+      });
+
+      // Opening Add Service hides the active child WebView
+      await fireEvent.click(screen.getByRole('button', { name: 'Add Service' }));
+      await waitFor(() => {
+        expect(surfaceHost.hideSurface).toHaveBeenCalledWith('svc-grafana');
+      });
+
+      // Sleeping the service closes the child WebView
+      await fireEvent.click(screen.getByRole('button', { name: 'Sleep Grafana' }));
+      await waitFor(() => {
+        expect(surfaceHost.closeSurface).toHaveBeenCalledWith('svc-grafana');
+      });
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetRect;
+    }
   });
 });

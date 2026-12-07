@@ -34,9 +34,24 @@ export interface HealthCheckAdapter {
   checkUrl(url: string): Promise<HealthCheckResult>;
 }
 
+export interface SurfaceBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface SurfaceHostAdapter {
+  openSurface(serviceId: string, url: string, bounds: SurfaceBounds): Promise<void>;
+  focusSurface(serviceId: string, bounds: SurfaceBounds): Promise<void>;
+  hideSurface(serviceId: string): Promise<void>;
+  closeSurface(serviceId: string): Promise<void>;
+}
+
 export interface WorkspaceAdapters {
   storage: StorageAdapter;
   framePolicy: FramePolicyAdapter;
   tabCapture: TabCaptureAdapter;
   healthCheck?: HealthCheckAdapter;
+  surfaceHost?: SurfaceHostAdapter;
 }

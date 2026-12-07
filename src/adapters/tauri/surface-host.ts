@@ -1,13 +1,9 @@
+import type { SurfaceBounds, SurfaceHostAdapter } from '../../core/ports';
 import { defaultTauriInvoker, type TauriInvoker } from './ipc';
 
-export interface SurfaceBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type { SurfaceBounds };
 
-export class TauriSurfaceHostAdapter {
+export class TauriSurfaceHostAdapter implements SurfaceHostAdapter {
   constructor(private readonly invoker: TauriInvoker = defaultTauriInvoker) {}
 
   async openSurface(serviceId: string, url: string, bounds: SurfaceBounds): Promise<void> {
