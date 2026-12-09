@@ -240,6 +240,7 @@ export interface Translations {
     sleepingDescription: string;
     wakeService: string;
     nativeHostBadge: string;
+    nativeWebViewActiveTitle: (name: string) => string;
     viewportRect: (x: number, y: number, width: number, height: number) => string;
     placeholderLabel: string;
     placeholderTitle: (name: string) => string;
@@ -739,6 +740,7 @@ export const TRANSLATIONS: Record<TabDockLocale, Translations> = {
         'Hibernated to conserve workspace memory. Wake this service to remount its live viewport, or pin it to keep it mounted continuously.',
       wakeService: 'Wake Service',
       nativeHostBadge: 'Tauri v2 Native Child WebView Surface',
+      nativeWebViewActiveTitle: (name) => `Native WebView active for ${name}`,
       viewportRect: (x, y, width, height) =>
         `Viewport rect: x=${x}px · y=${y}px · ${width} × ${height}px`,
       placeholderLabel: 'Screen placeholder',
@@ -1302,6 +1304,7 @@ export const TRANSLATIONS: Record<TabDockLocale, Translations> = {
         'Hibernado para economizar memória do workspace. Ative este serviço para remontar sua janela ao vivo ou fixe-o para mantê-lo sempre montado.',
       wakeService: 'Ativar Serviço',
       nativeHostBadge: 'Superfície Nativa Child WebView Tauri v2',
+      nativeWebViewActiveTitle: (name) => `WebView nativa ativa para ${name}`,
       viewportRect: (x, y, width, height) =>
         `Área da janela: x=${x}px · y=${y}px · ${width} × ${height}px`,
       placeholderLabel: 'Placeholder da tela',

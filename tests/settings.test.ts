@@ -189,6 +189,8 @@ describe('settingsModel, theme, and i18n', () => {
     expect(pt.metrics.title).toBe('Métricas e Telemetria');
     expect(pt.vault.title).toBe('Credenciais do Cofre');
     expect(pt.popup.openWorkspace).toBe('Abrir Workspace');
+    expect(pt.stage.nativeWebViewActiveTitle('Grafana')).toBe('WebView nativa ativa para Grafana');
+    expect(en.stage.nativeWebViewActiveTitle('Grafana')).toBe('Native WebView active for Grafana');
 
     expect(describeIdleSleep(0, 'pt-BR')).toMatch(/desativada/i);
     expect(describeHealthPoll(5, 'pt-BR')).toMatch(/a cada 5 min/);

@@ -63,7 +63,7 @@
         class="w-full max-w-lg rounded-outer bg-canvas border border-border p-6 flex flex-col gap-4"
       >
         <h2 class="font-display text-lg font-semibold text-ink">
-          Native WebView active for {service.name}
+          {store.t.stage.nativeWebViewActiveTitle(service.name)}
         </h2>
         <p class="font-mono text-xs text-ink-muted break-all">{service.url}</p>
         <div class="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
