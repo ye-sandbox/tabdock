@@ -2,6 +2,7 @@
   import KeyRound from '@lucide/svelte/icons/key-round';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { DEFAULT_LOCALE, getTranslations, type TabDockLocale } from '../../../core/i18n';
+  import { focusOnMount } from '../../utils/dom';
   import { requiresMasterPassword, type NormalizedVaultStatus } from './vaultModel';
 
   type Props = {
@@ -15,10 +16,6 @@
   const t = $derived(getTranslations(locale));
   let password = $state('');
   const needsPassword = $derived(requiresMasterPassword(status));
-
-  function focusOnMount(el: HTMLInputElement) {
-    el.focus();
-  }
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();

@@ -2,6 +2,7 @@
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import { getTabDockStore } from '../../core/workspace.svelte';
+  import { focusOnMount } from '../utils/dom';
   import CommandPaletteRows from './CommandPaletteRows.svelte';
   import {
     buildGroupedPaletteResults,
@@ -17,11 +18,6 @@
   let query = $state('');
   let rawSelectedIndex = $state(0);
   let inputEl: HTMLInputElement | null = null;
-
-  function focusOnMount(el: HTMLInputElement) {
-    inputEl = el;
-    el.focus();
-  }
 
   const results = $derived(
     buildGroupedPaletteResults({
@@ -97,6 +93,7 @@
     <div class="px-4 h-14 border-b border-border flex items-center gap-3">
       <Search class="w-4 h-4 text-subtle shrink-0" aria-hidden="true" />
       <input
+        bind:this={inputEl}
         {@attach focusOnMount}
         type="text"
         role="combobox"

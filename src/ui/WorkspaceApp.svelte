@@ -22,6 +22,21 @@
 
   let stageBounds = $state<SurfaceBounds>({ x: 0, y: 0, width: 0, height: 0 });
   let visibleTauriServiceId: string | null = null;
+  let lastOpenedTauriSync: {
+    serviceId: string;
+    url: string;
+    bounds: SurfaceBounds;
+  } | null = null;
+  let pendingOpenRafId: number | null = null;
+
+  function sameBounds(a: SurfaceBounds, b: SurfaceBounds): boolean {
+    return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  }
+
+  function handleStageBoundsChange(bounds: SurfaceBounds): void {
+    if (sameBounds(stageBounds, bounds)) return;
+    stageBounds = bounds;
+  }
 
   $effect(() => {
     void store.load().then(() => {
@@ -78,18 +93,52 @@
 
     const bounds = stageBounds;
 
+    if (pendingOpenRafId !== null) {
+      cancelAnimationFrame(pendingOpenRafId);
+      pendingOpenRafId = null;
+    }
+
     if (isEmbeddedLive && active && bounds.width > 0 && bounds.height > 0) {
       if (visibleTauriServiceId && visibleTauriServiceId !== active.id) {
         void surfaceHost.hideSurface(visibleTauriServiceId);
+        lastOpenedTauriSync = null;
       }
-      visibleTauriServiceId = active.id;
-      void surfaceHost.openSurface(active.id, active.url, bounds);
-      return;
+
+      const alreadySynced =
+        visibleTauriServiceId === active.id &&
+        lastOpenedTauriSync !== null &&
+        lastOpenedTauriSync.serviceId === active.id &&
+        lastOpenedTauriSync.url === active.url &&
+        sameBounds(lastOpenedTauriSync.bounds, bounds);
+
+      if (alreadySynced) return;
+
+      const nextSync = {
+        serviceId: active.id,
+        url: active.url,
+        bounds: { ...bounds },
+      };
+
+      // INVARIANT: Coalesce same-frame stageBounds updates into a single openSurface IPC call.
+      pendingOpenRafId = requestAnimationFrame(() => {
+        pendingOpenRafId = null;
+        visibleTauriServiceId = nextSync.serviceId;
+        lastOpenedTauriSync = nextSync;
+        void surfaceHost.openSurface(nextSync.serviceId, nextSync.url, nextSync.bounds);
+      });
+
+      return () => {
+        if (pendingOpenRafId !== null) {
+          cancelAnimationFrame(pendingOpenRafId);
+          pendingOpenRafId = null;
+        }
+      };
     }
 
     if (visibleTauriServiceId) {
       const toHide = visibleTauriServiceId;
       visibleTauriServiceId = null;
+      lastOpenedTauriSync = null;
       void surfaceHost.hideSurface(toHide);
     }
   });
@@ -100,7 +149,7 @@
 
   <main class="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-canvas">
     {#if store.stageMode === 'surface'}
-      <SurfaceStage onBoundsChange={(bounds) => (stageBounds = bounds)} />
+      <SurfaceStage onBoundsChange={handleStageBoundsChange} />
     {:else if store.stageMode === 'add-service' || store.stageMode === 'edit-service'}
       <ServiceForm />
     {:else if store.stageMode === 'command-palette'}

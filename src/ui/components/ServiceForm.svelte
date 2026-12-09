@@ -2,6 +2,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import { getTabDockStore } from '../../core/workspace.svelte';
+  import { focusOnMount } from '../utils/dom';
   import ServiceFormControls from './ServiceFormControls.svelte';
   import {
     createInitialFormValues,
@@ -41,10 +42,6 @@
       values = { ...values, groupId: store.groups[0].id };
     }
   });
-
-  function focusOnMount(el: HTMLInputElement) {
-    el.focus();
-  }
 
   function updateField<K extends keyof ServiceFormValues>(
     field: K,

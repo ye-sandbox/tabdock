@@ -266,4 +266,100 @@ describe('WorkspaceApp', () => {
       HTMLElement.prototype.getBoundingClientRect = originalGetRect;
     }
   });
+
+  it('coalesces redundant stageBounds updates and hides surface when modal opens', async () => {
+    const now = '2026-12-07T15:00:00.000Z';
+    const surfaceHost: SurfaceHostAdapter = {
+      openSurface: vi.fn(async () => {}),
+      focusSurface: vi.fn(async () => {}),
+      hideSurface: vi.fn(async () => {}),
+      closeSurface: vi.fn(async () => {}),
+    };
+
+    let rectWidth = 992;
+    const originalGetRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = () =>
+      ({
+        left: 288,
+        top: 0,
+        width: rectWidth,
+        height: 840,
+        right: 288 + rectWidth,
+        bottom: 840,
+        x: 288,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    try {
+      const adapters = createTestAdapters(
+        {
+          version: 1,
+          groups: [{ id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 }],
+          services: [
+            {
+              id: 'svc-grafana',
+              groupId: 'group-homelab',
+              name: 'Grafana',
+              url: 'https://grafana.lan/',
+              pinned: false,
+              openMode: 'embed',
+              sleepPolicy: 'idle',
+              createdAt: now,
+              updatedAt: now,
+            },
+          ],
+          activeServiceId: 'svc-grafana',
+          updatedAt: now,
+        },
+        surfaceHost
+      );
+
+      render(WorkspaceApp, { props: { adapters } });
+
+      await waitFor(() => {
+        expect(surfaceHost.openSurface).toHaveBeenCalledTimes(1);
+      });
+
+      // Redundant resize with identical bounds does not trigger another openSurface IPC call
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      expect(surfaceHost.openSurface).toHaveBeenCalledTimes(1);
+
+      // Multiple same-frame resizes coalesce into one openSurface IPC call with the latest bounds
+      rectWidth = 1040;
+      window.dispatchEvent(new Event('resize'));
+      rectWidth = 1120;
+      window.dispatchEvent(new Event('resize'));
+
+      await waitFor(() => {
+        expect(surfaceHost.openSurface).toHaveBeenCalledTimes(2);
+      });
+      expect(surfaceHost.openSurface).toHaveBeenLastCalledWith(
+        'svc-grafana',
+        'https://grafana.lan/',
+        {
+          x: 288,
+          y: 0,
+          width: 1120,
+          height: 840,
+        }
+      );
+
+      // Opening GroupSettingsModal hides the surface; pressing Escape closes it and re-opens surface
+      await fireEvent.click(screen.getByRole('button', { name: 'Category settings for Homelab' }));
+      await screen.findByRole('dialog');
+      await waitFor(() => {
+        expect(surfaceHost.hideSurface).toHaveBeenCalledWith('svc-grafana');
+      });
+
+      await fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(surfaceHost.openSurface).toHaveBeenCalledTimes(3);
+      });
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetRect;
+    }
+  });
 });

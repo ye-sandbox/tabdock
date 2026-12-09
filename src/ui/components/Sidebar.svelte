@@ -5,6 +5,7 @@
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import { getTabDockStore } from '../../core/workspace.svelte';
+  import { focusOnMount } from '../utils/dom';
   import GroupSettingsModal from './GroupSettingsModal.svelte';
   import SidebarGroup from './SidebarGroup.svelte';
   import SidebarHeader from './SidebarHeader.svelte';
@@ -26,10 +27,6 @@
   const editingGroupServiceCount = $derived(
     editingGroup ? store.services.filter((s) => s.groupId === editingGroup.id).length : 0
   );
-
-  function focusOnMount(el: HTMLInputElement) {
-    el.focus();
-  }
 
   async function handleCreateGroup(e: SubmitEvent) {
     e.preventDefault();
