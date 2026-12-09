@@ -7,7 +7,7 @@
   import Play from '@lucide/svelte/icons/play';
   import type { ServiceHealthState, ServiceItem } from '../../core/types';
   import { getTabDockStore } from '../../core/workspace.svelte';
-  import { isHealthDegraded } from './commandPaletteModel';
+  import { formatServiceHost, isHealthDegraded } from './commandPaletteModel';
 
   type Props = {
     service: ServiceItem;
@@ -39,15 +39,6 @@
 
   const store = getTabDockStore();
 
-  function formatHost(url: string): string {
-    try {
-      const parsed = new URL(url);
-      return parsed.host + (parsed.pathname !== '/' ? parsed.pathname : '');
-    } catch {
-      return url;
-    }
-  }
-
   const statusSummary = $derived(
     isExternal ? store.t.common.externalTab : isLive ? store.t.common.live : store.t.common.sleeping
   );
@@ -75,7 +66,7 @@
     ></span>
     <h1 class="text-sm font-semibold text-ink truncate whitespace-nowrap">{service.name}</h1>
     <span class="hidden md:inline font-mono text-xs text-subtle truncate">
-      {formatHost(service.url)}
+      {formatServiceHost(service.url)}
     </span>
     <span class="hidden sm:inline text-subtle text-xs" aria-hidden="true">·</span>
     <span

@@ -7,6 +7,7 @@ import {
   extractUniqueOrigins,
   isFrameBlockingHeader,
   normalizeServiceUrl,
+  parseNonNegativeInt,
   parseWorkspaceSnapshotJson,
 } from '../src/core/rules';
 
@@ -131,5 +132,14 @@ describe('rules', () => {
         })
       )
     ).toThrow('Unsupported protocol');
+
+    expect(parseNonNegativeInt(undefined, 'idleSleepMinutes', 15)).toBe(15);
+    expect(parseNonNegativeInt(12.9, 'healthPollMinutes', 5)).toBe(12);
+    expect(() => parseNonNegativeInt(-1, 'idleSleepMinutes', 15)).toThrow(
+      'Invalid backup: "idleSleepMinutes" must be a non-negative number.'
+    );
+    expect(() => parseNonNegativeInt('10', 'healthPollMinutes', 5)).toThrow(
+      'Invalid backup: "healthPollMinutes" must be a non-negative number.'
+    );
   });
 });

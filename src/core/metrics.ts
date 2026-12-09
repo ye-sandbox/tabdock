@@ -2,6 +2,7 @@ import type { HealthSample, MetricsEventV1, ServiceMetrics } from './types';
 
 export const MAX_HEALTH_HISTORY = 30;
 export const MAX_METRICS_EVENTS = 500;
+export const DEGRADED_LATENCY_THRESHOLD_MS = 600;
 
 export interface InternalServiceMetrics {
   healthHistory: HealthSample[];

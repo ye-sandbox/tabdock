@@ -1,4 +1,4 @@
-import type { TabDockLocale } from '../../../core/i18n';
+import { DEFAULT_LOCALE, getTranslations, type TabDockLocale } from '../../../core/i18n';
 import type {
   ServiceItem,
   VaultItemSummary,
@@ -14,13 +14,10 @@ export interface NormalizedVaultStatus {
 }
 
 export const DEFAULT_UNAVAILABLE_MESSAGE =
-  'Install and sign in to the Bitwarden CLI (bw login) or rbw CLI (rbw register && rbw sync) on this machine, then refresh vault status.';
+  getTranslations(DEFAULT_LOCALE).vault.unavailableDefaultMessage;
 
 export function getDefaultUnavailableMessage(locale: TabDockLocale = 'en'): string {
-  if (locale === 'pt-BR') {
-    return 'Instale e autentique-se na CLI do Bitwarden (bw login) ou rbw CLI (rbw register && rbw sync) nesta máquina e atualize o status do cofre.';
-  }
-  return DEFAULT_UNAVAILABLE_MESSAGE;
+  return getTranslations(locale).vault.unavailableDefaultMessage;
 }
 
 export function normalizeVaultStatus(raw: VaultStatus | null): NormalizedVaultStatus {
@@ -70,21 +67,17 @@ export function getPrimaryVaultUri(item: Pick<VaultItemSummary, 'uris'>): string
 export function formatProviderLabel(provider: VaultProvider, locale: TabDockLocale = 'en'): string {
   if (provider === 'bw') return 'bw';
   if (provider === 'rbw') return 'rbw';
-  return locale === 'pt-BR' ? 'nenhum' : 'none';
+  return getTranslations(locale).vault.providerNone;
 }
 
 export function formatLockStatusLabel(
   status: VaultLockStatus,
   locale: TabDockLocale = 'en'
 ): string {
-  if (locale === 'pt-BR') {
-    if (status === 'unlocked') return 'desbloqueado';
-    if (status === 'locked') return 'bloqueado';
-    return 'indisponível';
-  }
-  if (status === 'unlocked') return 'unlocked';
-  if (status === 'locked') return 'locked';
-  return 'unavailable';
+  const labels = getTranslations(locale).vault.lockStatus;
+  if (status === 'unlocked') return labels.unlocked;
+  if (status === 'locked') return labels.locked;
+  return labels.unavailable;
 }
 
 export function formatTotpFeedback(
@@ -97,14 +90,6 @@ export function formatTotpFeedback(
     typeof result.expiresInSeconds === 'number' && Number.isFinite(result.expiresInSeconds)
       ? Math.max(0, Math.round(result.expiresInSeconds))
       : null;
-  if (locale === 'pt-BR') {
-    const expiry = seconds !== null ? ` (expira em ${seconds}s)` : '';
-    return copied
-      ? `Código TOTP copiado para ${itemName}${expiry}.`
-      : `Código TOTP pronto para ${itemName}${expiry}.`;
-  }
-  const expiry = seconds !== null ? ` (expires in ${seconds}s)` : '';
-  return copied
-    ? `Copied TOTP code for ${itemName}${expiry}.`
-    : `TOTP code ready for ${itemName}${expiry}.`;
+  const t = getTranslations(locale).vault;
+  return copied ? t.totpCopiedFeedback(itemName, seconds) : t.totpReadyFeedback(itemName, seconds);
 }

@@ -106,6 +106,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export function parseNonNegativeInt(value: unknown, field: string, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return Math.floor(value);
+  }
+  throw new Error(`Invalid backup: "${field}" must be a non-negative number.`);
+}
+
 function parseGroupEntry(entry: unknown, index: number): ServiceGroup {
   if (!isRecord(entry) || typeof entry.id !== 'string' || !entry.id.trim()) {
     throw new Error(`Invalid backup: group at index ${index} is missing a valid "id".`);
@@ -201,25 +209,19 @@ export function parseWorkspaceSnapshotJson(raw: string): WorkspaceSnapshotV1 {
 
   const rawIdleSleep =
     parsed.idleSleepMinutes !== undefined ? parsed.idleSleepMinutes : settings?.idleSleepMinutes;
-  const idleSleepMinutes =
-    rawIdleSleep === undefined
-      ? DEFAULT_IDLE_SLEEP_MINUTES
-      : typeof rawIdleSleep === 'number' && Number.isFinite(rawIdleSleep) && rawIdleSleep >= 0
-        ? Math.floor(rawIdleSleep)
-        : (() => {
-            throw new Error('Invalid backup: "idleSleepMinutes" must be a non-negative number.');
-          })();
+  const idleSleepMinutes = parseNonNegativeInt(
+    rawIdleSleep,
+    'idleSleepMinutes',
+    DEFAULT_IDLE_SLEEP_MINUTES
+  );
 
   const rawHealthPoll =
     parsed.healthPollMinutes !== undefined ? parsed.healthPollMinutes : settings?.healthPollMinutes;
-  const healthPollMinutes =
-    rawHealthPoll === undefined
-      ? DEFAULT_HEALTH_POLL_MINUTES
-      : typeof rawHealthPoll === 'number' && Number.isFinite(rawHealthPoll) && rawHealthPoll >= 0
-        ? Math.floor(rawHealthPoll)
-        : (() => {
-            throw new Error('Invalid backup: "healthPollMinutes" must be a non-negative number.');
-          })();
+  const healthPollMinutes = parseNonNegativeInt(
+    rawHealthPoll,
+    'healthPollMinutes',
+    DEFAULT_HEALTH_POLL_MINUTES
+  );
 
   const rawDefaultOpenMode =
     parsed.defaultOpenMode !== undefined ? parsed.defaultOpenMode : settings?.defaultOpenMode;

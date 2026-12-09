@@ -1,12 +1,11 @@
 import { getTranslations, type TabDockLocale } from '../../core/i18n';
+import { DEGRADED_LATENCY_THRESHOLD_MS } from '../../core/metrics';
 import type { OpenMode, ServiceHealthState, ServiceItem, SurfaceStatus } from '../../core/types';
 
 export type CommandActionId =
   'add-service' | 'settings' | 'metrics' | 'vault' | 'sleep-unpinned' | 'check-health';
 
 export type HealthTone = 'success' | 'warning' | 'danger' | 'subtle';
-
-export const DEGRADED_LATENCY_THRESHOLD_MS = 600;
 
 export interface PaletteServiceOption {
   kind: 'service';
@@ -73,29 +72,29 @@ export function formatHealthSummary(
   openMode: OpenMode,
   locale: TabDockLocale = 'en'
 ): { text: string; tone: HealthTone } {
-  const isPt = locale === 'pt-BR';
+  const t = getTranslations(locale).commandPalette.health;
   if (health?.status === 'unreachable') {
-    return { text: isPt ? 'inacessível' : 'unreachable', tone: 'danger' };
+    return { text: t.unreachable, tone: 'danger' };
   }
   if (health?.status === 'checking') {
-    return { text: isPt ? 'verificando' : 'checking', tone: 'subtle' };
+    return { text: t.checking, tone: 'subtle' };
   }
   if (health?.status === 'reachable') {
     if (isHealthDegraded(health)) {
-      const base = isPt ? 'degradado' : 'degraded';
-      const text = typeof health.latencyMs === 'number' ? `${base} · ${health.latencyMs}ms` : base;
+      const text =
+        typeof health.latencyMs === 'number' ? `${t.degraded} · ${health.latencyMs}ms` : t.degraded;
       return { text, tone: 'warning' };
     }
-    const base = isPt ? 'saudável' : 'healthy';
-    const text = typeof health.latencyMs === 'number' ? `${base} · ${health.latencyMs}ms` : base;
+    const text =
+      typeof health.latencyMs === 'number' ? `${t.healthy} · ${health.latencyMs}ms` : t.healthy;
     return { text, tone: 'success' };
   }
   if (openMode === 'tab') {
-    return { text: isPt ? 'aba do navegador' : 'browser tab', tone: 'subtle' };
+    return { text: t.browserTab, tone: 'subtle' };
   }
   return surfaceStatus === 'live'
-    ? { text: isPt ? 'ativo' : 'live', tone: 'success' }
-    : { text: isPt ? 'hibernando' : 'sleeping', tone: 'subtle' };
+    ? { text: t.live, tone: 'success' }
+    : { text: t.sleeping, tone: 'subtle' };
 }
 
 interface CommandTemplate {

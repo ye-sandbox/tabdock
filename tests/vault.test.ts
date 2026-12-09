@@ -17,6 +17,7 @@ import {
   formatLockStatusLabel,
   formatProviderLabel,
   formatTotpFeedback,
+  getDefaultUnavailableMessage,
   getPrimaryVaultUri,
   normalizeVaultStatus,
   requiresMasterPassword,
@@ -96,6 +97,17 @@ describe('vaultModel and passwordGenerator', () => {
     );
     expect(formatTotpFeedback('Grafana Admin', { copied: true })).toBe(
       'Copied TOTP code for Grafana Admin.'
+    );
+    expect(getDefaultUnavailableMessage('pt-BR')).toContain('bw login');
+    expect(formatProviderLabel('none', 'pt-BR')).toBe('nenhum');
+    expect(formatLockStatusLabel('unlocked', 'pt-BR')).toBe('desbloqueado');
+    expect(formatLockStatusLabel('locked', 'pt-BR')).toBe('bloqueado');
+    expect(formatLockStatusLabel('unavailable', 'pt-BR')).toBe('indisponível');
+    expect(
+      formatTotpFeedback('Grafana Admin', { copied: true, expiresInSeconds: 19 }, 'pt-BR')
+    ).toBe('Código TOTP copiado para Grafana Admin (expira em 19s).');
+    expect(formatTotpFeedback('Grafana Admin', { copied: false }, 'pt-BR')).toBe(
+      'Código TOTP pronto para Grafana Admin.'
     );
   });
 

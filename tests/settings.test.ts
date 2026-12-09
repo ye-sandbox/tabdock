@@ -194,5 +194,25 @@ describe('settingsModel, theme, and i18n', () => {
 
     expect(describeIdleSleep(0, 'pt-BR')).toMatch(/desativada/i);
     expect(describeHealthPoll(5, 'pt-BR')).toMatch(/a cada 5 min/);
+    expect(parseIntervalMinutes('', 0, 1440, 'Hibernação', 'pt-BR')).toEqual({
+      ok: false,
+      error: 'Hibernação é obrigatório (0–1440 min).',
+    });
+    expect(parseIntervalMinutes('1.5', 0, 1440, 'Hibernação', 'pt-BR')).toEqual({
+      ok: false,
+      error: 'Hibernação deve ser um número inteiro de minutos.',
+    });
+    expect(parseIntervalMinutes('2000', 0, 1440, 'Hibernação', 'pt-BR')).toEqual({
+      ok: false,
+      error: 'Hibernação deve estar entre 0 e 1440 minutos.',
+    });
+    expect(resolveCaptureTarget(NEW_GROUP_OPTION, '   ', SAMPLE_GROUPS, 'pt-BR')).toEqual({
+      ok: false,
+      error: 'Informe um nome para o novo grupo de captura.',
+    });
+    expect(resolveCaptureTarget('grp-missing', '', SAMPLE_GROUPS, 'pt-BR')).toEqual({
+      ok: false,
+      error: 'O grupo de destino selecionado não existe mais.',
+    });
   });
 });

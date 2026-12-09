@@ -1,6 +1,5 @@
-import { MAX_HEALTH_HISTORY } from '../../../core/metrics';
+import { DEGRADED_LATENCY_THRESHOLD_MS, MAX_HEALTH_HISTORY } from '../../../core/metrics';
 import type { HealthSample } from '../../../core/types';
-import { DEGRADED_LATENCY_THRESHOLD_MS } from '../commandPaletteModel';
 import { formatShortTime, MAX_SYSTEM_RING_BUFFER, type SystemSamplePoint } from './metricsModel';
 
 export type SampleVisualStatus = 'healthy' | 'degraded' | 'unreachable';

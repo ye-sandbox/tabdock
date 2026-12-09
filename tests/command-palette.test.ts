@@ -179,6 +179,39 @@ describe('commandPaletteModel', () => {
       tone: 'subtle',
     });
 
+    expect(formatHealthSummary(SAMPLE_HEALTH['svc-grafana'], 'live', 'embed', 'pt-BR')).toEqual({
+      text: 'saudável · 24ms',
+      tone: 'success',
+    });
+    expect(
+      formatHealthSummary(SAMPLE_HEALTH['svc-portainer'], 'sleeping', 'embed', 'pt-BR')
+    ).toEqual({
+      text: 'degradado · 750ms',
+      tone: 'warning',
+    });
+    expect(
+      formatHealthSummary({ status: 'checking', checkedAt: '' }, 'live', 'embed', 'pt-BR')
+    ).toEqual({
+      text: 'verificando',
+      tone: 'subtle',
+    });
+    expect(formatHealthSummary(SAMPLE_HEALTH['svc-proxmox'], 'sleeping', 'tab', 'pt-BR')).toEqual({
+      text: 'inacessível',
+      tone: 'danger',
+    });
+    expect(formatHealthSummary(undefined, 'live', 'embed', 'pt-BR')).toEqual({
+      text: 'ativo',
+      tone: 'success',
+    });
+    expect(formatHealthSummary(undefined, 'sleeping', 'embed', 'pt-BR')).toEqual({
+      text: 'hibernando',
+      tone: 'subtle',
+    });
+    expect(formatHealthSummary(undefined, 'sleeping', 'tab', 'pt-BR')).toEqual({
+      text: 'aba do navegador',
+      tone: 'subtle',
+    });
+
     expect(getOptionDomId('svc:svc-grafana')).toBe('palette-opt-svc-svc-grafana');
     expect(getOptionDomId('cmd:add-service')).toBe('palette-opt-cmd-add-service');
   });

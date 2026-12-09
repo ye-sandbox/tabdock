@@ -1,3 +1,4 @@
+import { DEGRADED_LATENCY_THRESHOLD_MS } from '../../../core/metrics';
 import type {
   ProcessResourceMetrics,
   ServiceHealthState,
@@ -6,7 +7,6 @@ import type {
   SurfaceStatus,
   WorkspaceMetricsSummary,
 } from '../../../core/types';
-import { DEGRADED_LATENCY_THRESHOLD_MS } from '../commandPaletteModel';
 
 export const MAX_SYSTEM_RING_BUFFER = 30;
 

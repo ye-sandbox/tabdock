@@ -1,4 +1,4 @@
-import type { TabDockLocale } from '../../../core/i18n';
+import { getTranslations, type TabDockLocale } from '../../../core/i18n';
 import { parseWorkspaceSnapshotJson } from '../../../core/rules';
 import type { ServiceGroup, WorkspaceSnapshotV1 } from '../../../core/types';
 
@@ -21,30 +21,24 @@ export function parseIntervalMinutes(
   locale: TabDockLocale = 'en'
 ): IntervalParseResult {
   const str = typeof raw === 'number' ? String(raw) : raw.trim();
-  const isPt = locale === 'pt-BR';
+  const t = getTranslations(locale).settings.automation;
   if (!str) {
     return {
       ok: false,
-      error: isPt
-        ? `${label} é obrigatório (${min}–${max} min).`
-        : `${label} is required (${min}–${max} min).`,
+      error: t.intervalRequired(label, min, max),
     };
   }
   const num = Number(str);
   if (!Number.isFinite(num) || !Number.isInteger(num)) {
     return {
       ok: false,
-      error: isPt
-        ? `${label} deve ser um número inteiro de minutos.`
-        : `${label} must be a whole number of minutes.`,
+      error: t.intervalInteger(label),
     };
   }
   if (num < min || num > max) {
     return {
       ok: false,
-      error: isPt
-        ? `${label} deve estar entre ${min} e ${max} minutos.`
-        : `${label} must be between ${min} and ${max} minutes.`,
+      error: t.intervalRange(label, min, max),
     };
   }
   return { ok: true, value: num };
@@ -56,29 +50,19 @@ export function clampIntervalMinutes(value: number, min: number, max: number): n
 }
 
 export function describeIdleSleep(minutes: number, locale: TabDockLocale = 'en'): string {
-  if (locale === 'pt-BR') {
-    if (minutes <= 0) {
-      return 'Hibernação automática desativada; superfícies incorporadas permanecem ativas até serem hibernadas manualmente.';
-    }
-    return `Superfícies incorporadas não fixadas hibernam após ${minutes} min de inatividade.`;
-  }
+  const t = getTranslations(locale).settings.automation;
   if (minutes <= 0) {
-    return 'Auto-sleep disabled; embedded surfaces stay live until manually put to sleep.';
+    return t.idleSleepDisabledDesc;
   }
-  return `Unpinned embedded surfaces hibernate after ${minutes} min of inactivity.`;
+  return t.idleSleepActiveDesc(minutes);
 }
 
 export function describeHealthPoll(minutes: number, locale: TabDockLocale = 'en'): string {
-  if (locale === 'pt-BR') {
-    if (minutes <= 0) {
-      return 'Apenas verificações manuais; execute testes pela barra lateral ou paleta de comandos.';
-    }
-    return `Verificações de saúde em segundo plano executam a cada ${minutes} min em todos os serviços.`;
-  }
+  const t = getTranslations(locale).settings.automation;
   if (minutes <= 0) {
-    return 'Manual health checks only; run probes from the sidebar or command palette.';
+    return t.healthPollManualDesc;
   }
-  return `Background health probes run every ${minutes} min across all configured services.`;
+  return t.healthPollActiveDesc(minutes);
 }
 
 export type CaptureTargetResult =
@@ -92,7 +76,7 @@ export function resolveCaptureTarget(
   groups: ReadonlyArray<ServiceGroup>,
   locale: TabDockLocale = 'en'
 ): CaptureTargetResult {
-  const isPt = locale === 'pt-BR';
+  const t = getTranslations(locale).settings.capture;
   if (targetGroupId !== NEW_GROUP_OPTION) {
     const existing = groups.find((g) => g.id === targetGroupId);
     if (existing) {
@@ -100,9 +84,7 @@ export function resolveCaptureTarget(
     }
     return {
       ok: false,
-      error: isPt
-        ? 'O grupo de destino selecionado não existe mais.'
-        : 'Selected target group no longer exists.',
+      error: t.targetGroupMissing,
     };
   }
 
@@ -110,9 +92,7 @@ export function resolveCaptureTarget(
   if (!trimmed) {
     return {
       ok: false,
-      error: isPt
-        ? 'Informe um nome para o novo grupo de captura.'
-        : 'Enter a name for the new capture group.',
+      error: t.newGroupNameRequired,
     };
   }
   return { ok: true, mode: 'new', groupName: trimmed };
