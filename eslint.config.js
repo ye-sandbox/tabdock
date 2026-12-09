@@ -16,6 +16,7 @@ export default tseslint.config(
       '.output/**',
       'web-ext-artifacts/**',
       'src-tauri/**',
+      'public/**',
     ],
   },
   {

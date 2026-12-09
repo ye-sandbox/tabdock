@@ -75,7 +75,7 @@ export interface WorkspaceMetricsSummary {
 }
 
 export type StageMode =
-  'surface' | 'add-service' | 'edit-service' | 'settings' | 'command-palette' | 'vault';
+  'surface' | 'add-service' | 'edit-service' | 'settings' | 'command-palette' | 'vault' | 'metrics';
 
 export type VaultProvider = 'bw' | 'rbw' | 'none';
 
@@ -102,6 +102,8 @@ export interface VaultTotpResult {
 
 export const DEFAULT_IDLE_SLEEP_MINUTES = 15;
 export const DEFAULT_HEALTH_POLL_MINUTES = 0;
+export const DEFAULT_OPEN_MODE: OpenMode = 'embed';
+export const DEFAULT_AUTO_WAKE_ON_SELECT = true;
 
 export interface ServiceGroup {
   id: string;
@@ -130,7 +132,18 @@ export interface WorkspaceSnapshotV1 {
   activeServiceId: string | null;
   idleSleepMinutes?: number;
   healthPollMinutes?: number;
+  defaultOpenMode?: OpenMode;
+  autoWakeOnSelect?: boolean;
   updatedAt: string;
+}
+
+export interface ServiceDraft {
+  groupId: string;
+  name: string;
+  url: string;
+  pinned: boolean;
+  openMode: OpenMode;
+  notes?: string;
 }
 
 export interface CreateServiceInput {

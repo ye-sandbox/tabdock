@@ -1,157 +1,147 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import ExternalLink from '@lucide/svelte/icons/external-link';
-  import FolderDown from '@lucide/svelte/icons/folder-down';
-  import Plus from '@lucide/svelte/icons/plus';
+  import { subscribeTabDockLocale } from '../core/i18n';
   import type { CapturedTabInfo, WorkspaceAdapters } from '../core/ports';
-  import { TabDockStore } from '../core/workspace.svelte';
+  import { setTabDockStore } from '../core/workspace.svelte';
+  import PopupView from './components/popup/PopupView.svelte';
+  import {
+    buildSaveTabDraft,
+    collectClosableTabIds,
+    resolveSelectedGroupId,
+    type PopupFeedback,
+  } from './components/popup/popupModel';
 
   type Props = {
     adapters: WorkspaceAdapters;
   };
 
   let { adapters }: Props = $props();
-  const store = new TabDockStore(untrack(() => adapters));
+  const store = setTabDockStore(untrack(() => adapters));
 
+  let loading = $state(true);
+  let busy = $state(false);
   let activeTab = $state<CapturedTabInfo | null>(null);
-  let openTabsCount = $state(0);
-  let selectedGroupId = $state('');
+  let windowTabs = $state<CapturedTabInfo[]>([]);
+  let selectedGroupIdOverride = $state('');
+  const selectedGroupId = $derived(resolveSelectedGroupId(store.groups, selectedGroupIdOverride));
   let closeAfterCapture = $state(false);
-  let statusMessage = $state<string | null>(null);
+  let feedback = $state<PopupFeedback | null>(null);
+
+  async function hydrateTabs() {
+    const [tab, tabs] = await Promise.all([
+      adapters.tabCapture.getActiveTab(),
+      adapters.tabCapture.listWindowTabs(),
+    ]);
+    activeTab = tab;
+    windowTabs = tabs;
+  }
 
   $effect(() => {
-    void (async () => {
-      await store.load();
-      if (!selectedGroupId && store.groups[0]) {
-        selectedGroupId = store.groups[0].id;
-      }
-      const [currentTab, windowTabs] = await Promise.all([
-        adapters.tabCapture.getActiveTab(),
-        adapters.tabCapture.listWindowTabs(),
-      ]);
-      activeTab = currentTab;
-      openTabsCount = windowTabs.length;
-    })();
+    const unsubLocale = subscribeTabDockLocale((next) => {
+      store.locale = next;
+    });
+    let active = true;
+    untrack(() => {
+      loading = true;
+      void Promise.all([store.load(), hydrateTabs()])
+        .catch((err) => {
+          if (!active) return;
+          feedback = {
+            tone: 'error',
+            message: err instanceof Error ? err.message : store.t.popup.inspectError,
+          };
+        })
+        .finally(() => {
+          if (active) loading = false;
+        });
+    });
+    return () => {
+      active = false;
+      unsubLocale();
+    };
   });
 
-  async function handleSaveActiveTab() {
-    if (!activeTab) return;
-    statusMessage = null;
-    try {
-      const targetGroupId = selectedGroupId || store.groups[0]?.id || '';
-      await store.addService({
-        name: activeTab.title || activeTab.url,
-        url: activeTab.url,
-        groupId: targetGroupId,
-      });
-      statusMessage = `Saved "${activeTab.title || activeTab.url}".`;
-    } catch (err) {
-      statusMessage = err instanceof Error ? err.message : String(err);
-    }
-  }
-
-  async function handleCaptureWindowTabs() {
-    statusMessage = null;
-    try {
-      const tabs = await adapters.tabCapture.listWindowTabs();
-      const result = await store.captureTabsToGroup({
-        ...(selectedGroupId ? { groupId: selectedGroupId } : {}),
-        tabs,
-      });
-      if (closeAfterCapture && result.added.length > 0) {
-        const capturedUrls = new Set(result.added.map((svc) => svc.url));
-        const idsToClose = tabs
-          .filter((tab) => tab.id !== undefined && capturedUrls.has(tab.url))
-          .map((tab) => tab.id as number);
-        if (idsToClose.length > 0) {
-          await adapters.tabCapture.closeTabs(idsToClose);
-        }
-      }
-      statusMessage = `Captured ${result.added.length} tab(s).`;
-    } catch (err) {
-      statusMessage = err instanceof Error ? err.message : String(err);
-    }
-  }
-
   async function handleOpenWorkspace() {
-    await adapters.tabCapture.focusOrOpenWorkspace();
+    feedback = null;
+    try {
+      await adapters.tabCapture.focusOrOpenWorkspace();
+    } catch (err) {
+      feedback = {
+        tone: 'error',
+        message: err instanceof Error ? err.message : store.t.popup.openWorkspaceError,
+      };
+    }
+  }
+
+  async function handleSaveTab() {
+    if (!activeTab || !selectedGroupId || busy || loading) return;
+    busy = true;
+    feedback = null;
+    try {
+      const draft = buildSaveTabDraft(activeTab, selectedGroupId, store.defaultOpenMode);
+      await store.addService(draft);
+      feedback = { tone: 'success', message: store.t.popup.savedFeedback(draft.name) };
+    } catch (err) {
+      feedback = {
+        tone: 'error',
+        message: err instanceof Error ? err.message : store.t.popup.saveError,
+      };
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function handleCaptureAll() {
+    if (windowTabs.length === 0 || !selectedGroupId || busy || loading) return;
+    busy = true;
+    feedback = null;
+    try {
+      const result = await store.captureTabsToGroup({
+        groupId: selectedGroupId,
+        tabs: windowTabs,
+      });
+      let closedCount = 0;
+      if (closeAfterCapture && result.added.length > 0) {
+        const closableIds = collectClosableTabIds(windowTabs);
+        if (closableIds.length > 0) {
+          await adapters.tabCapture.closeTabs(closableIds);
+          closedCount = closableIds.length;
+        }
+        await hydrateTabs();
+      }
+      feedback = {
+        tone: 'success',
+        message: store.t.popup.capturedFeedback(
+          result.added.length,
+          result.group.name,
+          closedCount
+        ),
+      };
+    } catch (err) {
+      feedback = {
+        tone: 'error',
+        message: err instanceof Error ? err.message : store.t.popup.captureError,
+      };
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
-<main class="w-80 bg-background p-4 text-foreground">
-  <section
-    aria-label="TabDock Popup"
-    class="space-y-4 rounded-lg border border-border bg-card p-4 text-card-foreground"
-  >
-    <header class="flex items-center justify-between">
-      <div>
-        <h1 class="text-sm font-semibold">TabDock</h1>
-        <p class="text-xs text-muted-foreground tabular-nums">
-          {store.services.length} services · {openTabsCount} open tabs
-        </p>
-      </div>
-      <button
-        type="button"
-        class="inline-flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
-        onclick={handleOpenWorkspace}
-      >
-        <ExternalLink class="size-3" aria-hidden="true" />
-        Open Workspace
-      </button>
-    </header>
-
-    <div class="space-y-2 rounded-md border border-border bg-background p-3 text-xs">
-      <div class="flex items-center justify-between">
-        <span class="text-muted-foreground">Active Tab</span>
-        <span class="max-w-44 truncate font-medium">{activeTab?.title ?? 'None'}</span>
-      </div>
-
-      <div>
-        <label for="popup-group" class="block text-muted-foreground">Target Group</label>
-        <select
-          id="popup-group"
-          bind:value={selectedGroupId}
-          class="mt-1 w-full appearance-none rounded border border-input bg-card px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        >
-          {#each store.groups as grp (grp.id)}
-            <option value={grp.id}>{grp.name}</option>
-          {/each}
-        </select>
-      </div>
-
-      <div class="flex gap-2 pt-1">
-        <button
-          type="button"
-          disabled={!activeTab}
-          class="inline-flex flex-1 items-center justify-center gap-1 rounded border border-border bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground disabled:opacity-50"
-          onclick={handleSaveActiveTab}
-        >
-          <Plus class="size-3" aria-hidden="true" />
-          Save Tab
-        </button>
-        <button
-          type="button"
-          class="inline-flex flex-1 items-center justify-center gap-1 rounded border border-border bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground"
-          onclick={handleCaptureWindowTabs}
-        >
-          <FolderDown class="size-3" aria-hidden="true" />
-          Capture All
-        </button>
-      </div>
-
-      <button
-        type="button"
-        role="switch"
-        aria-checked={closeAfterCapture}
-        class="w-full rounded border border-border px-2 py-1 text-left text-xs text-muted-foreground"
-        onclick={() => (closeAfterCapture = !closeAfterCapture)}
-      >
-        {closeAfterCapture ? 'Close tabs on capture: On' : 'Close tabs on capture: Off'}
-      </button>
-    </div>
-
-    {#if statusMessage}
-      <p class="text-xs text-muted-foreground">{statusMessage}</p>
-    {/if}
-  </section>
-</main>
+<PopupView
+  locale={store.locale}
+  servicesCount={store.services.length}
+  openTabsCount={windowTabs.length}
+  {loading}
+  {busy}
+  {activeTab}
+  groups={store.groups}
+  {selectedGroupId}
+  {closeAfterCapture}
+  {feedback}
+  onOpenWorkspace={handleOpenWorkspace}
+  onSelectGroup={(groupId) => (selectedGroupIdOverride = groupId)}
+  onToggleCloseAfterCapture={() => (closeAfterCapture = !closeAfterCapture)}
+  onSaveTab={handleSaveTab}
+  onCaptureAll={handleCaptureAll}
+/>

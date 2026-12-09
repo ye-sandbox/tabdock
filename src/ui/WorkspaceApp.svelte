@@ -1,8 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { subscribeTabDockLocale } from '../core/i18n';
   import type { SurfaceBounds, WorkspaceAdapters } from '../core/ports';
+  import { subscribeTablynTheme } from '../core/theme';
   import { setTabDockStore } from '../core/workspace.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
+  import MetricsPanel from './components/MetricsPanel.svelte';
   import ServiceForm from './components/ServiceForm.svelte';
   import SettingsPanel from './components/SettingsPanel.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -21,19 +24,43 @@
   let visibleTauriServiceId: string | null = null;
 
   $effect(() => {
-    void store.load();
-    const stopMonitor = store.startIdleMonitor();
+    void store.load().then(() => {
+      if (store.healthPollMinutes > 0) {
+        store.startHealthMonitor();
+      }
+      if (store.hasSystemMetrics) {
+        void store.refreshSystemMetrics();
+      }
+    });
+
+    const stopIdle = store.startIdleMonitor();
+    const unsubTheme = subscribeTablynTheme((next) => {
+      store.theme = next;
+    });
+    const unsubLocale = subscribeTabDockLocale((next) => {
+      store.locale = next;
+    });
 
     const handleKeydown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         store.toggleCommandPalette();
+      } else if (event.key === 'Escape' && store.stageMode !== 'surface' && !store.hasModalOpen) {
+        event.preventDefault();
+        if (store.stageMode === 'command-palette') {
+          store.closeCommandPalette();
+        } else {
+          store.setStageMode('surface');
+        }
       }
     };
     window.addEventListener('keydown', handleKeydown);
 
     return () => {
-      stopMonitor();
+      stopIdle();
+      store.stopHealthMonitor();
+      unsubTheme();
+      unsubLocale();
       window.removeEventListener('keydown', handleKeydown);
     };
   });
@@ -42,7 +69,7 @@
     if (!surfaceHost) return;
 
     const active = store.activeService;
-    const isSurfaceStage = store.stageMode === 'surface';
+    const isSurfaceStage = store.stageMode === 'surface' && !store.hasModalOpen;
     const isEmbeddedLive =
       isSurfaceStage &&
       active !== null &&
@@ -66,59 +93,24 @@
       void surfaceHost.hideSurface(toHide);
     }
   });
-
-  async function handleSleepService(serviceId: string) {
-    await store.sleepService(serviceId);
-    if (visibleTauriServiceId === serviceId) {
-      visibleTauriServiceId = null;
-    }
-    await surfaceHost?.closeSurface(serviceId);
-  }
-
-  async function handleSleepAllUnpinned() {
-    const unpinnedIds = store.services
-      .filter((svc) => !svc.pinned && store.getSurfaceStatus(svc.id) !== 'sleeping')
-      .map((svc) => svc.id);
-    await store.sleepAllUnpinned();
-    if (visibleTauriServiceId && unpinnedIds.includes(visibleTauriServiceId)) {
-      visibleTauriServiceId = null;
-    }
-    if (surfaceHost) {
-      await Promise.all(unpinnedIds.map((id) => surfaceHost.closeSurface(id)));
-    }
-  }
-
-  async function handleRemoveService(serviceId: string) {
-    await store.removeService(serviceId);
-    if (visibleTauriServiceId === serviceId) {
-      visibleTauriServiceId = null;
-    }
-    await surfaceHost?.closeSurface(serviceId);
-  }
 </script>
 
-<main class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-  <Sidebar
-    hasVault={Boolean(adapters.vault)}
-    onSleepService={handleSleepService}
-    onSleepAllUnpinned={handleSleepAllUnpinned}
-    onRemoveService={handleRemoveService}
-  />
+<div class="h-dvh w-screen overflow-hidden flex bg-canvas text-ink">
+  <Sidebar />
 
-  <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+  <main class="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-canvas">
     {#if store.stageMode === 'surface'}
-      <SurfaceStage {surfaceHost} onBoundsChange={(bounds) => (stageBounds = bounds)} />
+      <SurfaceStage onBoundsChange={(bounds) => (stageBounds = bounds)} />
     {:else if store.stageMode === 'add-service' || store.stageMode === 'edit-service'}
       <ServiceForm />
+    {:else if store.stageMode === 'command-palette'}
+      <CommandPalette />
     {:else if store.stageMode === 'settings'}
-      <SettingsPanel tabCapture={adapters.tabCapture} />
+      <SettingsPanel />
+    {:else if store.stageMode === 'metrics'}
+      <MetricsPanel />
     {:else if store.stageMode === 'vault' && adapters.vault}
       <VaultPanel vault={adapters.vault} />
-    {:else if store.stageMode === 'command-palette'}
-      <CommandPalette
-        hasVault={Boolean(adapters.vault)}
-        onSleepAllUnpinned={handleSleepAllUnpinned}
-      />
     {/if}
-  </div>
-</main>
+  </main>
+</div>

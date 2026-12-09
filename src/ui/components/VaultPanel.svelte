@@ -1,13 +1,20 @@
 <script lang="ts">
-  import Copy from '@lucide/svelte/icons/copy';
-  import KeyRound from '@lucide/svelte/icons/key-round';
-  import Lock from '@lucide/svelte/icons/lock';
-  import Search from '@lucide/svelte/icons/search';
-  import Unlock from '@lucide/svelte/icons/unlock';
+  import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import { untrack } from 'svelte';
   import type { VaultAdapter } from '../../core/ports';
   import type { VaultItemSummary, VaultStatus } from '../../core/types';
   import { getTabDockStore } from '../../core/workspace.svelte';
+  import PasswordGeneratorModal from './vault/PasswordGeneratorModal.svelte';
+  import VaultHeader from './vault/VaultHeader.svelte';
+  import VaultItemList from './vault/VaultItemList.svelte';
+  import VaultStateCards from './vault/VaultStateCards.svelte';
+  import VaultUnlockForm from './vault/VaultUnlockForm.svelte';
+  import {
+    deriveVaultSearchSeed,
+    formatTotpFeedback,
+    normalizeVaultStatus,
+  } from './vault/vaultModel';
 
   type Props = {
     vault: VaultAdapter;
@@ -16,41 +23,30 @@
   let { vault }: Props = $props();
   const store = getTabDockStore();
 
-  const activeService = $derived(store.activeService);
-
-  let status = $state<VaultStatus>({ provider: 'none', status: 'locked' });
+  let rawStatus = $state<VaultStatus | null>(null);
+  let items = $state<VaultItemSummary[]>([]);
   let loading = $state(true);
   let busy = $state(false);
-  let password = $state('');
-  let query = $state('');
-  let items = $state<VaultItemSummary[]>([]);
-  let feedback = $state<string | null>(null);
   let errorMsg = $state<string | null>(null);
+  let feedback = $state<string | null>(null);
+  const activeServiceSeed = $derived(deriveVaultSearchSeed(store.activeService));
+  let query = $derived(activeServiceSeed);
+  let copiedTotp = $state<{ itemId: string; expiresInSeconds?: number } | null>(null);
+  let generatorOpen = $state(false);
 
-  function deriveInitialQuery(): string {
-    const svc = store.activeService;
-    if (!svc) return '';
-    try {
-      return new URL(svc.url).hostname;
-    } catch {
-      return svc.name;
-    }
-  }
+  const normalized = $derived(normalizeVaultStatus(rawStatus));
 
-  async function refreshStatusAndSearch() {
+  async function loadStatus() {
     loading = true;
     errorMsg = null;
     try {
       const next = await vault.getStatus();
-      status = next;
-      if (next.status === 'unlocked') {
-        if (!query) {
-          query = deriveInitialQuery();
-        }
+      rawStatus = next;
+      if (normalizeVaultStatus(next).status === 'unlocked') {
         items = await vault.search(query, store.activeService?.url);
       }
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : 'Failed to query vault status';
+      errorMsg = err instanceof Error ? err.message : store.t.vault.queryError;
     } finally {
       loading = false;
     }
@@ -58,255 +54,143 @@
 
   $effect(() => {
     untrack(() => {
-      void refreshStatusAndSearch();
+      void loadStatus();
     });
   });
 
-  async function handleUnlock(event: SubmitEvent) {
-    event.preventDefault();
+  async function runBusy(task: () => Promise<void>, fallbackError: string) {
     busy = true;
     errorMsg = null;
-    feedback = null;
     try {
-      status = await vault.unlock(password);
-      password = '';
-      if (status.status === 'unlocked') {
-        if (!query) {
-          query = deriveInitialQuery();
-        }
-        items = await vault.search(query, activeService?.url);
+      await task();
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : fallbackError;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function handleUnlock(password: string) {
+    feedback = null;
+    return runBusy(async () => {
+      const next = await vault.unlock(password);
+      rawStatus = next;
+      if (normalizeVaultStatus(next).status === 'unlocked') {
+        items = await vault.search(query, store.activeService?.url);
       }
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : 'Vault unlock failed';
-    } finally {
-      busy = false;
-    }
+      feedback = store.t.vault.unlockSuccess;
+    }, store.t.vault.unlockError);
   }
 
-  async function handleLock() {
-    busy = true;
-    errorMsg = null;
+  function handleLock() {
     feedback = null;
-    try {
-      status = await vault.lock();
+    copiedTotp = null;
+    return runBusy(async () => {
+      rawStatus = await vault.lock();
       items = [];
-      feedback = 'Vault locked.';
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : 'Vault lock failed';
-    } finally {
-      busy = false;
-    }
+      feedback = store.t.vault.lockSuccess;
+    }, store.t.vault.lockError);
   }
 
-  async function handleSearch(event: SubmitEvent) {
-    event.preventDefault();
-    busy = true;
-    errorMsg = null;
-    feedback = null;
-    try {
-      items = await vault.search(query, activeService?.url);
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : 'Vault search failed';
-    } finally {
-      busy = false;
-    }
+  function handleSearch(nextQuery: string) {
+    return runBusy(async () => {
+      items = await vault.search(nextQuery, store.activeService?.url);
+    }, store.t.vault.searchError);
   }
 
-  async function handleCopyTotp(item: VaultItemSummary) {
-    busy = true;
-    errorMsg = null;
-    feedback = null;
-    try {
-      const res = await vault.copyTotp(item.id);
-      feedback = res.copied
-        ? `TOTP for "${item.name}" copied to clipboard.`
-        : `No TOTP copied for "${item.name}".`;
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : 'Failed to copy TOTP';
-    } finally {
-      busy = false;
-    }
+  function handleCopyTotp(item: VaultItemSummary) {
+    return runBusy(async () => {
+      const result = await vault.copyTotp(item.id);
+      copiedTotp = {
+        itemId: item.id,
+        ...(result.expiresInSeconds !== undefined
+          ? { expiresInSeconds: result.expiresInSeconds }
+          : {}),
+      };
+      const msg = formatTotpFeedback(item.name, result, store.locale);
+      feedback = msg;
+      store.notify(msg);
+    }, store.t.vault.totpError);
   }
 
-  async function handleAutofill(item: VaultItemSummary) {
+  function handleAutofill(item: VaultItemSummary) {
+    const activeService = store.activeService;
     if (!activeService) return;
-    busy = true;
-    errorMsg = null;
-    feedback = null;
-    try {
+    return runBusy(async () => {
       await vault.autofillService(activeService.id, item.id);
       store.setStageMode('surface');
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : 'Autofill failed';
-    } finally {
-      busy = false;
-    }
+    }, store.t.vault.autofillError);
   }
 </script>
 
-<section
-  aria-label="Vault Credentials"
-  class="mx-auto flex h-full w-full max-w-2xl flex-col overflow-y-auto p-6"
->
-  <div class="flex items-center justify-between border-b border-border pb-4">
-    <div>
-      <h2 class="flex items-center gap-2 text-base font-semibold">
-        <KeyRound class="size-4" aria-hidden="true" />
-        Vault Credentials
-      </h2>
-      <p class="mt-0.5 text-xs text-muted-foreground">
-        Provider: <span class="font-medium text-foreground">{status.provider}</span> · Status:
-        <span class="font-medium text-foreground">{status.status}</span>
-        {#if activeService}
-          · Target: <span class="font-medium text-foreground">{activeService.name}</span>
-        {/if}
-      </p>
-    </div>
-    <div class="flex items-center gap-2">
-      {#if status.status === 'unlocked'}
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground"
-          disabled={busy}
-          onclick={() => void handleLock()}
-        >
-          <Lock class="size-3.5" aria-hidden="true" />
-          Lock Vault
-        </button>
-      {/if}
-      <button
-        type="button"
-        class="rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground"
-        onclick={() => store.setStageMode('surface')}
+<div class="flex-1 min-h-0 overflow-y-auto bg-canvas">
+  <div class="w-full max-w-3xl mx-auto p-6 flex flex-col gap-6">
+    <VaultHeader
+      {normalized}
+      {loading}
+      {busy}
+      onOpenGenerator={() => (generatorOpen = true)}
+      onLock={handleLock}
+      onBack={() => store.setStageMode('surface')}
+    />
+
+    {#if errorMsg}
+      <div
+        role="alert"
+        class="rounded-inner bg-danger-soft border border-danger px-4 py-3 flex items-start gap-3 text-sm text-danger"
       >
-        Back to Stage
-      </button>
-    </div>
+        <CircleAlert class="size-4 shrink-0 mt-1" aria-hidden="true" />
+        <span>{errorMsg}</span>
+      </div>
+    {/if}
+
+    {#if feedback}
+      <div
+        role="status"
+        aria-live="polite"
+        class="rounded-inner bg-surface-raised border border-border px-4 py-3 flex items-start gap-3 text-sm text-ink tabular-nums"
+      >
+        <CheckCircle2 class="size-4 text-success shrink-0 mt-1" aria-hidden="true" />
+        <span>{feedback}</span>
+      </div>
+    {/if}
+
+    {#if loading}
+      <VaultStateCards kind="loading" locale={store.locale} />
+    {:else if normalized.status === 'unavailable'}
+      <VaultStateCards
+        kind="unavailable"
+        message={normalized.message}
+        {busy}
+        locale={store.locale}
+        onRetry={loadStatus}
+      />
+    {:else if normalized.status === 'locked'}
+      <VaultUnlockForm status={normalized} {busy} locale={store.locale} onUnlock={handleUnlock} />
+    {:else}
+      <VaultItemList
+        {items}
+        {query}
+        onQueryChange={(nextQuery) => (query = nextQuery)}
+        onSearch={handleSearch}
+        activeService={store.activeService}
+        {busy}
+        {copiedTotp}
+        locale={store.locale}
+        onCopyTotp={handleCopyTotp}
+        onAutofill={handleAutofill}
+      />
+    {/if}
   </div>
 
-  {#if errorMsg}
-    <p
-      role="alert"
-      class="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-    >
-      {errorMsg}
-    </p>
-  {/if}
-
-  {#if feedback}
-    <p class="mt-4 rounded-md border border-border bg-secondary px-3 py-2 text-xs text-foreground">
-      {feedback}
-    </p>
-  {/if}
-
-  {#if loading}
-    <p class="mt-6 text-xs text-muted-foreground">Checking vault status...</p>
-  {:else if status.status === 'unavailable'}
-    <div class="mt-6 rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground">
-      {status.message ?? 'Install Bitwarden CLI (bw) or rbw to enable desktop vault autofill.'}
-    </div>
-  {:else if status.status === 'locked'}
-    <form
-      class="mt-6 space-y-3 rounded-lg border border-border bg-card p-4"
-      onsubmit={handleUnlock}
-    >
-      <p class="text-xs text-muted-foreground">
-        Unlock your {status.provider === 'rbw' ? 'rbw' : 'Bitwarden'} vault to search credentials and
-        copy TOTP codes. Master session keys stay in Rust memory only.
-      </p>
-      {#if status.provider === 'bw'}
-        <div>
-          <label for="vault-master-password" class="block text-xs font-medium">
-            Master Password
-          </label>
-          <input
-            id="vault-master-password"
-            type="password"
-            bind:value={password}
-            required
-            autocomplete="current-password"
-            class="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground focus:outline-none"
-          />
-        </div>
-      {/if}
-      <button
-        type="submit"
-        disabled={busy}
-        class="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
-      >
-        <Unlock class="size-3.5" aria-hidden="true" />
-        Unlock Vault
-      </button>
-    </form>
-  {:else}
-    <form class="mt-6 flex gap-2" onsubmit={handleSearch}>
-      <div class="relative flex-1">
-        <Search
-          class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <input
-          type="text"
-          aria-label="Search Vault Items"
-          bind:value={query}
-          placeholder="Search by service name, host, or username..."
-          class="w-full rounded-md border border-input bg-background py-2 pr-3 pl-8 text-xs text-foreground focus:outline-none"
-        />
-      </div>
-      <button
-        type="submit"
-        disabled={busy}
-        class="rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
-      >
-        Search
-      </button>
-    </form>
-
-    <ul class="mt-4 space-y-2">
-      {#each items as item (item.id)}
-        <li
-          class="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
-        >
-          <div class="min-w-0">
-            <p class="truncate text-sm font-medium text-foreground">{item.name}</p>
-            {#if item.username}
-              <p class="truncate text-xs text-muted-foreground">{item.username}</p>
-            {/if}
-            {#if item.uris[0]}
-              <p class="truncate text-xs text-muted-foreground">{item.uris[0]}</p>
-            {/if}
-          </div>
-          <div class="flex shrink-0 items-center gap-2">
-            {#if item.hasTotp}
-              <button
-                type="button"
-                disabled={busy}
-                class="inline-flex items-center gap-1 rounded-md border border-border bg-secondary px-2.5 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50"
-                onclick={() => void handleCopyTotp(item)}
-              >
-                <Copy class="size-3.5" aria-hidden="true" />
-                Copy TOTP
-              </button>
-            {/if}
-            {#if activeService && activeService.openMode === 'embed'}
-              <button
-                type="button"
-                disabled={busy}
-                class="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
-                onclick={() => void handleAutofill(item)}
-              >
-                Autofill {activeService.name}
-              </button>
-            {/if}
-          </div>
-        </li>
-      {:else}
-        <li
-          class="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground"
-        >
-          No matching vault entries found.
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</section>
+  <PasswordGeneratorModal
+    open={generatorOpen}
+    locale={store.locale}
+    onClose={() => (generatorOpen = false)}
+    onCopied={(length) => {
+      const msg = store.t.vault.passwordCopied(length);
+      feedback = msg;
+      store.notify(msg);
+    }}
+  />
+</div>

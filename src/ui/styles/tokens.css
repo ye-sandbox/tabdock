@@ -1,0 +1,182 @@
+/* Tablyn OKLCH 4-Tier Surface Ladder & Core Design Tokens */
+
+:root {
+  /* Light scheme defaults (Slate neutral tint < 0.015 chroma) */
+  --sidebar: oklch(0.955 0.006 250);
+  --canvas: oklch(0.975 0.004 250);
+  --surface: oklch(0.992 0.002 250);
+  --surface-raised: oklch(1 0 0);
+
+  --ink: oklch(0.205 0.014 255);
+  --ink-muted: oklch(0.45 0.014 255);
+  --subtle: oklch(0.58 0.012 255);
+
+  --border: oklch(0.89 0.008 250);
+  --border-strong: oklch(0.8 0.012 250);
+
+  --hover: oklch(0.935 0.008 250);
+  --selected: oklch(0.915 0.016 252);
+
+  /* Brand Accent defaults (Cobalt) */
+  --accent: oklch(0.54 0.19 258);
+  --accent-hover: oklch(0.48 0.2 258);
+  --accent-ink: oklch(0.985 0.004 258);
+  --accent-soft: oklch(0.93 0.045 258);
+  --focus: oklch(0.58 0.21 258);
+
+  /* Semantic Status Tokens (paired with text/icons, never hue-only) */
+  --success: oklch(0.55 0.16 152);
+  --success-soft: oklch(0.94 0.045 152);
+  --warning: oklch(0.64 0.16 74);
+  --warning-soft: oklch(0.95 0.05 74);
+  --danger: oklch(0.55 0.2 26);
+  --danger-soft: oklch(0.94 0.045 26);
+
+  /* Nested Corner Radii: outer = inner + padding */
+  --radius-control: 6px;
+  --radius-inner: 8px;
+  --radius-outer: 12px;
+  --radius-button: var(--radius-inner);
+  --radius-card: var(--radius-outer);
+
+  /* Tactile Single-Elevation Card Shadow */
+  --card-shadow: 0 1px 2px oklch(0.2 0.01 255 / 0.06), 0 4px 12px oklch(0.2 0.01 255 / 0.04);
+
+  /* Motion Budget (compositor-only, routine feedback <= 150ms) */
+  --duration-quick: 120ms;
+  --duration-fast: 150ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Touch & Pointer Minimum Hit Target */
+  --hit-min: 40px;
+
+  /* Typography Families */
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Density Scale */
+  --row-height: 36px;
+  --panel-pad: 24px;
+  --text-root-size: 14px;
+
+  /* Translucent backdrop default (overridden by [data-solid='true']) */
+  --surface-glass: color-mix(in oklch, var(--surface) 88%, transparent);
+  --backdrop-blur: blur(10px);
+
+  color-scheme: light;
+}
+
+:root[data-scheme='dark'] {
+  /* Dark scheme 4-tier ladder: --sidebar < --canvas < --surface < --surface-raised */
+  --sidebar: oklch(0.155 0.01 255);
+  --canvas: oklch(0.185 0.011 255);
+  --surface: oklch(0.22 0.012 255);
+  --surface-raised: oklch(0.26 0.013 255);
+
+  --ink: oklch(0.935 0.007 255);
+  --ink-muted: oklch(0.735 0.012 255);
+  --subtle: oklch(0.585 0.012 255);
+
+  --border: oklch(0.295 0.014 255);
+  --border-strong: oklch(0.385 0.016 255);
+
+  --hover: oklch(0.245 0.014 255);
+  --selected: oklch(0.275 0.028 256);
+
+  --accent: oklch(0.66 0.17 256);
+  --accent-hover: oklch(0.72 0.17 256);
+  --accent-ink: oklch(0.15 0.015 256);
+  --accent-soft: oklch(0.27 0.065 256);
+  --focus: oklch(0.72 0.18 256);
+
+  --success: oklch(0.72 0.15 152);
+  --success-soft: oklch(0.25 0.055 152);
+  --warning: oklch(0.78 0.15 76);
+  --warning-soft: oklch(0.27 0.055 76);
+  --danger: oklch(0.68 0.19 25);
+  --danger-soft: oklch(0.26 0.065 25);
+
+  --surface-glass: color-mix(in oklch, var(--surface) 90%, transparent);
+  --card-shadow: 0 1px 2px oklch(0.05 0.01 255 / 0.35), 0 6px 18px oklch(0.05 0.01 255 / 0.25);
+
+  color-scheme: dark;
+}
+
+/* Solid surface fallback for users disabling transparency/blur */
+:root[data-solid='true'] {
+  --surface-glass: var(--surface);
+  --backdrop-blur: none;
+}
+
+/* Density Presets */
+:root[data-density='compact'] {
+  --row-height: 32px;
+  --panel-pad: 16px;
+}
+
+:root[data-density='comfortable'] {
+  --row-height: 36px;
+  --panel-pad: 24px;
+}
+
+:root[data-density='spacious'] {
+  --row-height: 44px;
+  --panel-pad: 32px;
+}
+
+/* Font Family Preferences */
+:root[data-font='sans'] {
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font='humanist'] {
+  --font-display: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font='legible'] {
+  --font-display: 'Atkinson Hyperlegible', 'DM Sans', system-ui, sans-serif;
+  --font-body: 'Atkinson Hyperlegible', 'DM Sans', system-ui, sans-serif;
+}
+
+:root[data-font='mono'] {
+  --font-display: 'JetBrains Mono', ui-monospace, monospace;
+  --font-body: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Text Scale Preferences (100% / 112% / 125%) */
+:root[data-text-scale='100'] {
+  --text-root-size: 14px;
+}
+
+:root[data-text-scale='112'] {
+  --text-root-size: 15.75px;
+}
+
+:root[data-text-scale='125'] {
+  --text-root-size: 17.5px;
+}
+
+/* Explicit Link Underlines */
+:root[data-underline='true'] a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Reduced Motion Opacity-Only Fallback */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-quick: 1ms;
+    --duration-fast: 1ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity !important;
+  }
+}

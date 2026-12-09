@@ -1,283 +1,193 @@
 <script lang="ts">
-  import Activity from '@lucide/svelte/icons/activity';
-  import ArrowDown from '@lucide/svelte/icons/arrow-down';
-  import ArrowUp from '@lucide/svelte/icons/arrow-up';
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import Command from '@lucide/svelte/icons/command';
-  import KeyRound from '@lucide/svelte/icons/key-round';
+  import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Moon from '@lucide/svelte/icons/moon';
-  import Pencil from '@lucide/svelte/icons/pencil';
-  import Pin from '@lucide/svelte/icons/pin';
-  import Plus from '@lucide/svelte/icons/plus';
-  import Settings from '@lucide/svelte/icons/settings';
-  import Trash2 from '@lucide/svelte/icons/trash-2';
-  import type { ServiceGroup, ServiceItem } from '../../core/types';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Search from '@lucide/svelte/icons/search';
+  import X from '@lucide/svelte/icons/x';
   import { getTabDockStore } from '../../core/workspace.svelte';
+  import GroupSettingsModal from './GroupSettingsModal.svelte';
+  import SidebarGroup from './SidebarGroup.svelte';
+  import SidebarHeader from './SidebarHeader.svelte';
+  import SidebarRail from './SidebarRail.svelte';
 
-  type Props = {
-    hasVault?: boolean;
-    onSleepService?: (serviceId: string) => void | Promise<void>;
-    onSleepAllUnpinned?: () => void | Promise<void>;
-    onRemoveService?: (serviceId: string) => void | Promise<void>;
-  };
-
-  let { hasVault = false, onSleepService, onSleepAllUnpinned, onRemoveService }: Props = $props();
   const store = getTabDockStore();
 
-  let newGroupName = $state('');
-  let showGroupInput = $state(false);
+  let addingGroup = $state(false);
+  let groupName = $state('');
+  let editingGroupId = $state<string | null>(null);
 
-  const sortedGroups = $derived([...store.groups].sort((a, b) => a.order - b.order));
-  const liveCount = $derived(
-    store.services.filter((svc) => store.getSurfaceStatus(svc.id) !== 'sleeping').length
+  const isSearching = $derived(store.searchQuery.trim().length > 0);
+  const editingGroup = $derived(
+    editingGroupId ? (store.groups.find((g) => g.id === editingGroupId) ?? null) : null
+  );
+  const editingGroupOtherGroups = $derived(
+    editingGroup ? store.groups.filter((g) => g.id !== editingGroup.id) : []
+  );
+  const editingGroupServiceCount = $derived(
+    editingGroup ? store.services.filter((s) => s.groupId === editingGroup.id).length : 0
   );
 
-  function servicesInGroup(groupId: string): ServiceItem[] {
-    return store.services.filter((svc) => svc.groupId === groupId);
+  function focusOnMount(el: HTMLInputElement) {
+    el.focus();
   }
 
-  function statusDotClass(serviceId: string): string {
-    const status = store.getSurfaceStatus(serviceId);
-    if (status === 'live') return 'bg-success';
-    return 'bg-muted-foreground/40';
-  }
-
-  async function handleAddGroup(event: SubmitEvent) {
-    event.preventDefault();
-    const trimmed = newGroupName.trim();
-    if (!trimmed) return;
-    await store.addGroup(trimmed);
-    newGroupName = '';
-    showGroupInput = false;
-  }
-
-  function handleGroupKeydown(group: ServiceGroup, event: KeyboardEvent) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      void store.toggleGroupCollapsed(group.id);
-    }
+  async function handleCreateGroup(e: SubmitEvent) {
+    e.preventDefault();
+    if (!groupName.trim()) return;
+    await store.addGroup(groupName);
+    groupName = '';
+    addingGroup = false;
   }
 </script>
 
-<aside
-  aria-label="Workspace Sidebar"
-  class="flex h-full w-72 shrink-0 flex-col border-r border-border bg-card text-card-foreground"
->
-  <header class="flex items-center justify-between border-b border-border px-3 py-3">
-    <div>
-      <h1 class="text-sm font-semibold tracking-tight">TabDock</h1>
-      <p class="text-xs text-muted-foreground tabular-nums">
-        {liveCount} live / {store.services.length} total
-      </p>
-    </div>
-    <div class="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label="Add Service"
-        title="Add Service"
-        class="rounded-md p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-        onclick={() => store.setStageMode('add-service')}
-      >
-        <Plus class="size-4" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Command Palette"
-        title="Command Palette (Ctrl+K)"
-        class="rounded-md p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-        onclick={() => store.openCommandPalette()}
-      >
-        <Command class="size-4" aria-hidden="true" />
-      </button>
-      {#if hasVault}
+{#if store.sidebarCollapsed}
+  <SidebarRail />
+{:else}
+  <aside
+    aria-label={store.t.sidebar.navAria}
+    class="w-72 shrink-0 h-full bg-sidebar border-r border-border flex flex-col tablyn-instant"
+  >
+    <SidebarHeader />
+
+    <div class="px-3 py-3 border-b border-border flex flex-col gap-2">
+      <div class="relative flex items-center">
+        <Search
+          class="w-4 h-4 text-subtle absolute left-3 pointer-events-none"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          bind:value={store.searchQuery}
+          placeholder={store.t.sidebar.filterPlaceholder}
+          aria-label={store.t.sidebar.filterAria}
+          class="w-full h-10 pl-9 pr-8 text-sm"
+        />
+        {#if isSearching}
+          <button
+            type="button"
+            onclick={() => (store.searchQuery = '')}
+            aria-label={store.t.sidebar.clearSearch}
+            class="absolute right-1 inline-flex items-center justify-center w-8 h-8 rounded-control text-subtle hover:text-ink cursor-pointer"
+          >
+            <X class="w-4 h-4" aria-hidden="true" />
+          </button>
+        {/if}
+      </div>
+
+      <div class="flex items-center justify-between gap-1">
         <button
           type="button"
-          aria-label="Vault Credentials"
-          title="Vault Credentials"
-          class="rounded-md p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-          onclick={() => store.setStageMode('vault')}
+          onclick={() => (addingGroup = !addingGroup)}
+          class="inline-flex items-center gap-1 px-2 h-8 rounded-control text-xs font-medium text-ink-muted hover:text-ink hover:bg-hover tablyn-interactive whitespace-nowrap cursor-pointer"
         >
-          <KeyRound class="size-4" aria-hidden="true" />
+          <FolderPlus class="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{store.t.sidebar.group}</span>
         </button>
-      {/if}
-      <button
-        type="button"
-        aria-label="Workspace Settings"
-        title="Settings"
-        class="rounded-md p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-        onclick={() => store.setStageMode('settings')}
-      >
-        <Settings class="size-4" aria-hidden="true" />
-      </button>
-    </div>
-  </header>
 
-  <div class="flex items-center justify-between border-b border-border px-3 py-2 text-xs">
-    <button
-      type="button"
-      class="rounded px-2 py-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-      onclick={() => (showGroupInput = !showGroupInput)}
-    >
-      + Group
-    </button>
-    <div class="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label="Check All Services Health"
-        title="Check Health"
-        class="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-        onclick={() => void store.checkAllServicesHealth()}
-      >
-        <Activity class="size-4" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Sleep All Unpinned"
-        title="Sleep Unpinned"
-        class="rounded p-1 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-        onclick={() => void (onSleepAllUnpinned ? onSleepAllUnpinned() : store.sleepAllUnpinned())}
-      >
-        <Moon class="size-4" aria-hidden="true" />
-      </button>
-    </div>
-  </div>
-
-  {#if showGroupInput}
-    <form class="flex gap-2 border-b border-border px-3 py-2" onsubmit={handleAddGroup}>
-      <input
-        type="text"
-        bind:value={newGroupName}
-        placeholder="Group name..."
-        aria-label="New group name"
-        class="min-w-0 flex-1 appearance-none rounded border border-input bg-background px-2 py-1 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      />
-      <button
-        type="submit"
-        class="rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
-      >
-        Add
-      </button>
-    </form>
-  {/if}
-
-  <nav aria-label="Service Groups" class="flex-1 space-y-3 overflow-y-auto p-2">
-    {#each sortedGroups as group, idx (group.id)}
-      {@const groupServices = servicesInGroup(group.id)}
-      <section class="space-y-1">
-        <div
-          class="flex items-center justify-between px-1 py-1 text-xs font-medium text-muted-foreground"
+        <button
+          type="button"
+          onclick={() => void store.checkAllServicesHealth()}
+          disabled={store.isCheckingHealth}
+          title={store.t.sidebar.checkAllHealthTitle}
+          class="inline-flex items-center gap-1 px-2 h-8 rounded-control text-xs font-medium text-ink-muted hover:text-ink hover:bg-hover disabled:opacity-50 tablyn-interactive whitespace-nowrap cursor-pointer"
         >
-          <div
-            role="button"
-            tabindex="0"
-            class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 hover:text-foreground"
-            onclick={() => void store.toggleGroupCollapsed(group.id)}
-            onkeydown={(e) => handleGroupKeydown(group, e)}
-          >
-            {#if group.collapsed}
-              <ChevronRight class="size-3 shrink-0" aria-hidden="true" />
-            {:else}
-              <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-            {/if}
-            <span class="truncate">{group.name}</span>
-            <span class="text-muted-foreground/70 tabular-nums">({groupServices.length})</span>
-          </div>
-          <div class="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label={`Move ${group.name} up`}
-              disabled={idx === 0}
-              class="rounded p-1 hover:bg-secondary disabled:opacity-30"
-              onclick={() => void store.moveGroup(group.id, 'up')}
-            >
-              <ArrowUp class="size-3" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label={`Move ${group.name} down`}
-              disabled={idx === sortedGroups.length - 1}
-              class="rounded p-1 hover:bg-secondary disabled:opacity-30"
-              onclick={() => void store.moveGroup(group.id, 'down')}
-            >
-              <ArrowDown class="size-3" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+          <RefreshCw
+            class={`w-4 h-4 shrink-0 ${store.isCheckingHealth ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
+          <span>{store.isCheckingHealth ? store.t.sidebar.checking : store.t.sidebar.health}</span>
+        </button>
 
-        {#if !group.collapsed}
-          <ul class="space-y-1">
-            {#each groupServices as svc (svc.id)}
-              {@const isActive = store.activeServiceId === svc.id && store.stageMode === 'surface'}
-              {@const health = store.getServiceHealth(svc.id)}
-              <li
-                class={`group flex items-center justify-between rounded-md px-2 py-2 text-xs transition ${
-                  isActive
-                    ? 'bg-secondary text-foreground'
-                    : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
-                }`}
-              >
-                <button
-                  type="button"
-                  class="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  onclick={() => void store.selectService(svc.id)}
-                >
-                  <span
-                    class={`size-2 shrink-0 rounded-full ${statusDotClass(svc.id)}`}
-                    aria-hidden="true"
-                  ></span>
-                  <span class="truncate font-medium">{svc.name}</span>
-                  {#if health.status === 'reachable' && health.latencyMs !== undefined}
-                    <span class="shrink-0 font-mono text-[10px] text-success tabular-nums">
-                      {health.latencyMs}ms
-                    </span>
-                  {:else if health.status === 'unreachable'}
-                    <span class="shrink-0 text-[10px] text-destructive">down</span>
-                  {/if}
-                </button>
-                <div class="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={svc.pinned ? `Unpin ${svc.name}` : `Pin ${svc.name}`}
-                    class={`rounded p-1 hover:bg-background ${svc.pinned ? 'text-primary' : 'opacity-60'}`}
-                    onclick={() => void store.togglePin(svc.id)}
-                  >
-                    <Pin class="size-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Sleep ${svc.name}`}
-                    class="rounded p-1 opacity-60 hover:bg-background hover:opacity-100"
-                    onclick={() =>
-                      void (onSleepService ? onSleepService(svc.id) : store.sleepService(svc.id))}
-                  >
-                    <Moon class="size-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Edit ${svc.name}`}
-                    class="rounded p-1 opacity-60 hover:bg-background hover:opacity-100"
-                    onclick={() => store.startEditService(svc.id)}
-                  >
-                    <Pencil class="size-3" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${svc.name}`}
-                    class="rounded p-1 opacity-60 hover:bg-background hover:text-destructive hover:opacity-100"
-                    onclick={() =>
-                      void (onRemoveService
-                        ? onRemoveService(svc.id)
-                        : store.removeService(svc.id))}
-                  >
-                    <Trash2 class="size-3" aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
-    {/each}
-  </nav>
-</aside>
+        <button
+          type="button"
+          onclick={() => void store.sleepAllUnpinned()}
+          title={store.t.sidebar.sleepAllTitle}
+          class="inline-flex items-center gap-1 px-2 h-8 rounded-control text-xs font-medium text-ink-muted hover:text-ink hover:bg-hover tablyn-interactive whitespace-nowrap cursor-pointer"
+        >
+          <Moon class="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{store.t.common.sleep}</span>
+        </button>
+      </div>
+
+      {#if addingGroup}
+        <form onsubmit={handleCreateGroup} class="flex items-center gap-2 pt-1">
+          <input
+            type="text"
+            bind:value={groupName}
+            placeholder={store.t.sidebar.newGroupPlaceholder}
+            aria-label={store.t.sidebar.newGroupPlaceholder}
+            {@attach focusOnMount}
+            class="flex-1 min-w-0 h-9 px-3 text-sm"
+          />
+          <button
+            type="submit"
+            class="px-3 h-9 rounded-control bg-accent text-accent-ink text-xs font-medium hover:bg-accent-hover whitespace-nowrap cursor-pointer"
+          >
+            {store.t.common.add}
+          </button>
+        </form>
+      {/if}
+    </div>
+
+    <div class="flex-1 overflow-y-auto px-2 py-2 flex flex-col gap-3">
+      {#if isSearching && store.filteredServices.length === 0}
+        <div class="px-3 py-6 text-center flex flex-col items-center gap-2">
+          <p class="text-sm text-ink-muted">
+            {store.t.sidebar.noServicesMatch(store.searchQuery)}
+          </p>
+          <button
+            type="button"
+            onclick={() => (store.searchQuery = '')}
+            class="px-3 h-9 rounded-control bg-surface border border-border text-xs font-medium text-ink hover:bg-surface-raised cursor-pointer"
+          >
+            {store.t.sidebar.clearFilter}
+          </button>
+        </div>
+      {:else}
+        {#each store.groups as group, idx (group.id)}
+          {@const groupServices = store.filteredServices.filter((svc) => svc.groupId === group.id)}
+          {#if !isSearching || groupServices.length > 0}
+            <SidebarGroup
+              {group}
+              services={groupServices}
+              isFirst={idx === 0}
+              isLast={idx === store.groups.length - 1}
+              activeServiceId={store.activeServiceId}
+              stageIsSurface={store.stageMode === 'surface'}
+              surfaceStatusById={store.surfaceStatusById}
+              healthByServiceId={store.healthByServiceId}
+              onToggleCollapse={(id) => store.toggleGroupCollapsed(id)}
+              onMoveGroup={(id, dir) => store.moveGroup(id, dir)}
+              onOpenGroupSettings={(id) => (editingGroupId = id)}
+              onSelectService={(id) => store.selectService(id)}
+              onTogglePin={(id) => store.togglePin(id)}
+              onSleepService={(id) => store.sleepService(id)}
+              onWakeService={(id) => store.wakeService(id)}
+              onEditService={(id) => store.startEditService(id)}
+              onRemoveService={(id) => store.removeService(id)}
+            />
+          {/if}
+        {/each}
+      {/if}
+    </div>
+
+    {#if store.statusMessage}
+      <div
+        role="status"
+        aria-live="polite"
+        class="px-4 py-2 border-t border-border bg-surface text-xs text-ink-muted truncate"
+      >
+        {store.statusMessage}
+      </div>
+    {/if}
+
+    <GroupSettingsModal
+      group={editingGroup}
+      otherGroups={editingGroupOtherGroups}
+      serviceCount={editingGroupServiceCount}
+      onClose={() => (editingGroupId = null)}
+      onSave={(id, nextName) => store.updateGroup(id, nextName)}
+      onDelete={(id, opts) => store.removeGroup(id, opts)}
+    />
+  </aside>
+{/if}

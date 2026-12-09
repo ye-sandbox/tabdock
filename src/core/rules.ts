@@ -1,6 +1,8 @@
 import {
+  DEFAULT_AUTO_WAKE_ON_SELECT,
   DEFAULT_HEALTH_POLL_MINUTES,
   DEFAULT_IDLE_SLEEP_MINUTES,
+  DEFAULT_OPEN_MODE,
   type OpenMode,
   type ServiceGroup,
   type ServiceItem,
@@ -195,27 +197,38 @@ export function parseWorkspaceSnapshotJson(raw: string): WorkspaceSnapshotV1 {
   const groups = parsed.groups.map((entry, idx) => parseGroupEntry(entry, idx));
   const services = parsed.services.map((entry, idx) => parseServiceEntry(entry, idx));
 
+  const settings = isRecord(parsed.settings) ? parsed.settings : undefined;
+
+  const rawIdleSleep =
+    parsed.idleSleepMinutes !== undefined ? parsed.idleSleepMinutes : settings?.idleSleepMinutes;
   const idleSleepMinutes =
-    parsed.idleSleepMinutes === undefined
+    rawIdleSleep === undefined
       ? DEFAULT_IDLE_SLEEP_MINUTES
-      : typeof parsed.idleSleepMinutes === 'number' &&
-          Number.isFinite(parsed.idleSleepMinutes) &&
-          parsed.idleSleepMinutes >= 0
-        ? Math.floor(parsed.idleSleepMinutes)
+      : typeof rawIdleSleep === 'number' && Number.isFinite(rawIdleSleep) && rawIdleSleep >= 0
+        ? Math.floor(rawIdleSleep)
         : (() => {
             throw new Error('Invalid backup: "idleSleepMinutes" must be a non-negative number.');
           })();
 
+  const rawHealthPoll =
+    parsed.healthPollMinutes !== undefined ? parsed.healthPollMinutes : settings?.healthPollMinutes;
   const healthPollMinutes =
-    parsed.healthPollMinutes === undefined
+    rawHealthPoll === undefined
       ? DEFAULT_HEALTH_POLL_MINUTES
-      : typeof parsed.healthPollMinutes === 'number' &&
-          Number.isFinite(parsed.healthPollMinutes) &&
-          parsed.healthPollMinutes >= 0
-        ? Math.floor(parsed.healthPollMinutes)
+      : typeof rawHealthPoll === 'number' && Number.isFinite(rawHealthPoll) && rawHealthPoll >= 0
+        ? Math.floor(rawHealthPoll)
         : (() => {
             throw new Error('Invalid backup: "healthPollMinutes" must be a non-negative number.');
           })();
+
+  const rawDefaultOpenMode =
+    parsed.defaultOpenMode !== undefined ? parsed.defaultOpenMode : settings?.defaultOpenMode;
+  const defaultOpenMode: OpenMode = rawDefaultOpenMode === 'tab' ? 'tab' : DEFAULT_OPEN_MODE;
+
+  const rawAutoWake =
+    parsed.autoWakeOnSelect !== undefined ? parsed.autoWakeOnSelect : settings?.autoWakeOnSelect;
+  const autoWakeOnSelect =
+    typeof rawAutoWake === 'boolean' ? rawAutoWake : DEFAULT_AUTO_WAKE_ON_SELECT;
 
   const rawActiveId = parsed.activeServiceId;
   if (rawActiveId !== undefined && rawActiveId !== null && typeof rawActiveId !== 'string') {
@@ -233,9 +246,13 @@ export function parseWorkspaceSnapshotJson(raw: string): WorkspaceSnapshotV1 {
     activeServiceId,
     idleSleepMinutes,
     healthPollMinutes,
+    defaultOpenMode,
+    autoWakeOnSelect,
     updatedAt:
       typeof parsed.updatedAt === 'string' && parsed.updatedAt
         ? parsed.updatedAt
-        : new Date().toISOString(),
+        : typeof parsed.exportedAt === 'string' && parsed.exportedAt
+          ? parsed.exportedAt
+          : new Date().toISOString(),
   };
 }

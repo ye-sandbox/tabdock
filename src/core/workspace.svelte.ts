@@ -1,16 +1,31 @@
 import { getContext, setContext } from 'svelte';
 import {
+  applyTabDockLocale,
+  getTranslations,
+  readTabDockLocale,
+  type TabDockLocale,
+  type Translations,
+} from './i18n';
+import {
   applyMetricsEvent,
   compactMetricsEvents,
   MAX_METRICS_EVENTS,
   toServiceMetrics,
   type InternalServiceMetrics,
 } from './metrics';
-import type { CapturedTabInfo, WorkspaceAdapters } from './ports';
+import type { CapturedTabInfo, SurfaceBounds, WorkspaceAdapters } from './ports';
 import { normalizeServiceUrl, parseWorkspaceSnapshotJson } from './rules';
 import {
+  applyTablynTheme,
+  DEFAULT_THEME_STATE,
+  readTablynTheme,
+  type TablynThemeState,
+} from './theme';
+import {
+  DEFAULT_AUTO_WAKE_ON_SELECT,
   DEFAULT_HEALTH_POLL_MINUTES,
   DEFAULT_IDLE_SLEEP_MINUTES,
+  DEFAULT_OPEN_MODE,
   type CreateServiceInput,
   type MetricsEventV1,
   type OpenMode,
@@ -48,6 +63,8 @@ export function createDefaultSnapshot(): WorkspaceSnapshotV1 {
     activeServiceId: null,
     idleSleepMinutes: DEFAULT_IDLE_SLEEP_MINUTES,
     healthPollMinutes: DEFAULT_HEALTH_POLL_MINUTES,
+    defaultOpenMode: DEFAULT_OPEN_MODE,
+    autoWakeOnSelect: DEFAULT_AUTO_WAKE_ON_SELECT,
     updatedAt: nowIso(),
   };
 }
@@ -62,23 +79,52 @@ export class TabDockStore {
   stageMode = $state<StageMode>('surface');
   idleSleepMinutes = $state<number>(DEFAULT_IDLE_SLEEP_MINUTES);
   healthPollMinutes = $state<number>(DEFAULT_HEALTH_POLL_MINUTES);
+  defaultOpenMode = $state<OpenMode>(DEFAULT_OPEN_MODE);
+  autoWakeOnSelect = $state<boolean>(DEFAULT_AUTO_WAKE_ON_SELECT);
+  sidebarCollapsed = $state(false);
+  theme = $state<TablynThemeState>(readTablynTheme());
+  locale = $state<TabDockLocale>(readTabDockLocale());
+  t = $derived<Translations>(getTranslations(this.locale));
+  statusMessage = $state<string | null>(null);
+  surfaceBounds = $state<SurfaceBounds | null>(null);
+  modalDepth = $state(0);
+  hasModalOpen = $derived(this.modalDepth > 0);
   loaded = $state(false);
   errorMessage = $state<string | null>(null);
   healthByServiceId = $state<Record<string, ServiceHealthState>>({});
   metricsByServiceId = $state<Record<string, InternalServiceMetrics>>({});
   systemMetrics = $state<ProcessResourceMetrics | null>(null);
+  isRefreshingSystem = $state(false);
 
-  private readonly adapters: WorkspaceAdapters;
+  readonly adapters: WorkspaceAdapters;
   private lastActiveAtByServiceId: Record<string, number> = {};
   private liveStartedAtByServiceId: Record<string, number> = {};
   private bufferedMetricsEvents: MetricsEventV1[] = [];
   private idleTimerId: ReturnType<typeof setInterval> | null = null;
   private healthTimerId: ReturnType<typeof setInterval> | null = null;
+  private statusTimerId: ReturnType<typeof setTimeout> | null = null;
   private stageModeBeforePalette: StageMode = 'surface';
+
+  readonly hasVault: boolean;
+  readonly hasSurfaceHost: boolean;
+  readonly hasSystemMetrics: boolean;
+  readonly runtimeMode: 'extension' | 'tauri';
 
   constructor(adapters: WorkspaceAdapters) {
     this.adapters = adapters;
+    this.hasVault = Boolean(adapters.vault);
+    this.hasSurfaceHost = Boolean(adapters.surfaceHost);
+    this.hasSystemMetrics = Boolean(adapters.systemMetrics);
+    this.runtimeMode = adapters.surfaceHost ? 'tauri' : 'extension';
   }
+
+  surfaceStatusById = $derived.by<Record<string, SurfaceStatus>>(() => {
+    const map: Record<string, SurfaceStatus> = {};
+    for (const svc of this.services) {
+      map[svc.id] = this.mountedIds.includes(svc.id) ? 'live' : 'sleeping';
+    }
+    return map;
+  });
 
   activeService = $derived.by(() => {
     if (!this.activeServiceId) return null;
@@ -165,12 +211,15 @@ export class TabDockStore {
       this.systemMetrics = null;
       return null;
     }
+    this.isRefreshingSystem = true;
     try {
       const sampled = await this.adapters.systemMetrics.collectAppMetrics();
       this.systemMetrics = sampled;
       return sampled;
     } catch {
       return this.systemMetrics;
+    } finally {
+      this.isRefreshingSystem = false;
     }
   }
 
@@ -305,6 +354,11 @@ export class TabDockStore {
       snapshot.healthPollMinutes >= 0
         ? Math.floor(snapshot.healthPollMinutes)
         : DEFAULT_HEALTH_POLL_MINUTES;
+    this.defaultOpenMode = snapshot.defaultOpenMode === 'tab' ? 'tab' : DEFAULT_OPEN_MODE;
+    this.autoWakeOnSelect =
+      typeof snapshot.autoWakeOnSelect === 'boolean'
+        ? snapshot.autoWakeOnSelect
+        : DEFAULT_AUTO_WAKE_ON_SELECT;
     this.applyMountedFromSnapshot(snapshot);
   }
 
@@ -335,6 +389,8 @@ export class TabDockStore {
       activeServiceId: this.activeServiceId,
       idleSleepMinutes: this.idleSleepMinutes,
       healthPollMinutes: this.healthPollMinutes,
+      defaultOpenMode: this.defaultOpenMode,
+      autoWakeOnSelect: this.autoWakeOnSelect,
       updatedAt: nowIso(),
     };
   }
@@ -366,6 +422,21 @@ export class TabDockStore {
       await this.persist();
       return;
     }
+
+    if (!this.autoWakeOnSelect && !this.mountedIds.includes(target.id)) {
+      await this.persist();
+      return;
+    }
+
+    await this.wakeService(target.id);
+  }
+
+  async wakeService(serviceId: string): Promise<void> {
+    const target = this.services.find((s) => s.id === serviceId);
+    if (!target || target.openMode !== 'embed') return;
+
+    this.activeServiceId = target.id;
+    this.stageMode = 'surface';
 
     const nowMs = Date.now();
     if (!this.mountedIds.includes(target.id)) {
@@ -498,6 +569,7 @@ export class TabDockStore {
 
     if (openMode === 'tab') {
       this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
+      await this.adapters.surfaceHost?.closeSurface(serviceId);
       await this.persist(true);
       return;
     }
@@ -536,6 +608,7 @@ export class TabDockStore {
     if (this.activeServiceId === serviceId) {
       this.activeServiceId = this.mountedIds[0] ?? null;
     }
+    await this.adapters.surfaceHost?.closeSurface(serviceId);
     await this.persist(true);
   }
 
@@ -592,6 +665,7 @@ export class TabDockStore {
         },
       ]);
     }
+    await this.adapters.surfaceHost?.closeSurface(serviceId);
     await this.persist();
   }
 
@@ -602,10 +676,12 @@ export class TabDockStore {
     const nowMs = Date.now();
     const timestamp = nowIso();
     const events: MetricsEventV1[] = [];
+    const sleptIds: string[] = [];
 
     for (const id of this.mountedIds) {
       if (!pinnedLiveIds.includes(id)) {
         delete this.lastActiveAtByServiceId[id];
+        sleptIds.push(id);
         const liveDurationMs = this.consumeLiveDurationMs(id, nowMs);
         events.push({
           type: 'lifecycle',
@@ -619,6 +695,9 @@ export class TabDockStore {
     this.mountedIds = this.mountedIds.filter((id) => pinnedLiveIds.includes(id));
     if (this.activeServiceId && !pinnedLiveIds.includes(this.activeServiceId)) {
       this.activeServiceId = null;
+    }
+    if (this.adapters.surfaceHost && sleptIds.length > 0) {
+      await Promise.all(sleptIds.map((id) => this.adapters.surfaceHost?.closeSurface(id)));
     }
     await this.recordMetricsEvents(events);
     await this.persist();
@@ -671,9 +750,70 @@ export class TabDockStore {
     if (this.activeServiceId && toSleep.includes(this.activeServiceId)) {
       this.activeServiceId = null;
     }
+    if (this.adapters.surfaceHost && toSleep.length > 0) {
+      await Promise.all(toSleep.map((id) => this.adapters.surfaceHost?.closeSurface(id)));
+    }
     await this.recordMetricsEvents(events);
     await this.persist();
     return toSleep;
+  }
+
+  async setDefaultOpenMode(mode: OpenMode): Promise<void> {
+    this.defaultOpenMode = mode === 'tab' ? 'tab' : 'embed';
+    await this.persist();
+  }
+
+  async setAutoWakeOnSelect(enabled: boolean): Promise<void> {
+    this.autoWakeOnSelect = Boolean(enabled);
+    await this.persist();
+  }
+
+  updateTheme(partial: Partial<TablynThemeState>): TablynThemeState {
+    this.theme = applyTablynTheme(partial);
+    return this.theme;
+  }
+
+  resetTheme(): TablynThemeState {
+    this.theme =
+      typeof window !== 'undefined' && window.TablynTheme
+        ? window.TablynTheme.reset()
+        : applyTablynTheme(DEFAULT_THEME_STATE);
+    return this.theme;
+  }
+
+  setLocale(nextLocale: TabDockLocale): TabDockLocale {
+    this.locale = applyTabDockLocale(nextLocale);
+    return this.locale;
+  }
+
+  toggleSidebar(): void {
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+  }
+
+  setSurfaceBounds(bounds: SurfaceBounds): void {
+    this.surfaceBounds = bounds;
+  }
+
+  pushModal(): void {
+    this.modalDepth += 1;
+  }
+
+  popModal(): void {
+    this.modalDepth = Math.max(0, this.modalDepth - 1);
+  }
+
+  notify(message: string | null): void {
+    if (this.statusTimerId !== null) {
+      clearTimeout(this.statusTimerId);
+      this.statusTimerId = null;
+    }
+    this.statusMessage = message;
+    if (message) {
+      this.statusTimerId = setTimeout(() => {
+        this.statusMessage = null;
+        this.statusTimerId = null;
+      }, 4500);
+    }
   }
 
   async setHealthPollMinutes(minutes: number): Promise<void> {
@@ -736,6 +876,72 @@ export class TabDockStore {
     this.groups = [...this.groups, group];
     await this.persist();
     return group;
+  }
+
+  async updateGroup(groupId: string, name: string): Promise<void> {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      throw new Error('Group name cannot be empty.');
+    }
+    this.groups = this.groups.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g));
+    await this.persist();
+  }
+
+  async removeGroup(
+    groupId: string,
+    options?: { targetGroupId?: string; deleteServices?: boolean }
+  ): Promise<void> {
+    const exists = this.groups.some((g) => g.id === groupId);
+    if (!exists) return;
+
+    const remainingGroups = this.groups
+      .filter((g) => g.id !== groupId)
+      .map((g, idx) => ({ ...g, order: idx }));
+
+    const targetGroupId =
+      !options?.deleteServices &&
+      options?.targetGroupId &&
+      remainingGroups.some((g) => g.id === options.targetGroupId)
+        ? options.targetGroupId
+        : !options?.deleteServices
+          ? remainingGroups[0]?.id
+          : undefined;
+
+    const deletedServiceIds: string[] = [];
+    if (targetGroupId) {
+      this.services = this.services.map((s) =>
+        s.groupId === groupId ? { ...s, groupId: targetGroupId, updatedAt: nowIso() } : s
+      );
+    } else {
+      for (const svc of this.services) {
+        if (svc.groupId === groupId) {
+          deletedServiceIds.push(svc.id);
+        }
+      }
+      this.services = this.services.filter((s) => s.groupId !== groupId);
+      this.mountedIds = this.mountedIds.filter((id) => !deletedServiceIds.includes(id));
+      for (const id of deletedServiceIds) {
+        delete this.lastActiveAtByServiceId[id];
+        delete this.liveStartedAtByServiceId[id];
+      }
+      if (this.activeServiceId && deletedServiceIds.includes(this.activeServiceId)) {
+        this.activeServiceId = this.mountedIds[0] ?? null;
+      }
+      if (this.editingServiceId && deletedServiceIds.includes(this.editingServiceId)) {
+        this.editingServiceId = null;
+        if (this.stageMode === 'edit-service') {
+          this.stageMode = 'surface';
+        }
+      }
+      if (this.adapters.surfaceHost && deletedServiceIds.length > 0) {
+        await Promise.all(
+          deletedServiceIds.map((id) => this.adapters.surfaceHost?.closeSurface(id))
+        );
+      }
+    }
+
+    this.groups = remainingGroups;
+    await this.persist(deletedServiceIds.length > 0);
   }
 
   async toggleGroupCollapsed(groupId: string): Promise<void> {

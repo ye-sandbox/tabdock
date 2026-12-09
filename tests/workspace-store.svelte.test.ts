@@ -481,4 +481,64 @@ describe('TabDockStore', () => {
       vi.useRealTimers();
     }
   });
+
+  it('renames and removes groups, moves or deletes services, and respects autoWakeOnSelect', async () => {
+    const { adapters, getSyncedOrigins } = createMemoryAdapters();
+    let cleanup!: () => void;
+
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+          await store.setAutoWakeOnSelect(false);
+
+          const svc = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Portainer',
+            url: 'http://192.168.1.10:9000',
+          });
+          await store.sleepService(svc.id);
+          flushSync();
+          expect(store.getSurfaceStatus(svc.id)).toBe('sleeping');
+
+          // Selecting while autoWakeOnSelect=false focuses without waking
+          await store.selectService(svc.id);
+          flushSync();
+          expect(store.activeServiceId).toBe(svc.id);
+          expect(store.getSurfaceStatus(svc.id)).toBe('sleeping');
+
+          // Explicit wakeService mounts the surface
+          await store.wakeService(svc.id);
+          flushSync();
+          expect(store.getSurfaceStatus(svc.id)).toBe('live');
+
+          await store.updateGroup('group-homelab', 'Core Lab');
+          flushSync();
+          expect(store.groups.find((g) => g.id === 'group-homelab')?.name).toBe('Core Lab');
+
+          // Removing group while moving services to group-tools preserves services
+          await store.removeGroup('group-homelab', {
+            targetGroupId: 'group-tools',
+            deleteServices: false,
+          });
+          flushSync();
+          expect(store.groups.map((g) => g.id)).toEqual(['group-tools']);
+          expect(store.services.find((s) => s.id === svc.id)?.groupId).toBe('group-tools');
+          expect(getSyncedOrigins()).toEqual(['http://192.168.1.10:9000/']);
+
+          // Removing last group with deleteServices removes services and resyncs origins
+          await store.removeGroup('group-tools', { deleteServices: true });
+          flushSync();
+          expect(store.groups).toHaveLength(0);
+          expect(store.services).toHaveLength(0);
+          expect(getSyncedOrigins()).toEqual([]);
+
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
 });

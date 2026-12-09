@@ -71,11 +71,11 @@ describe('WorkspaceApp', () => {
     });
 
     // Switching to Settings hides the surface stage (non-overlapping invariant)
-    await fireEvent.click(screen.getByRole('button', { name: 'Workspace Settings' }));
-    await screen.findByText('Idle Auto-Sleep');
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByText('Lifecycle & Health Automation');
     expect(screen.queryByTitle('Grafana')).toBeNull();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Back to Stage' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to stage' }));
     await waitFor(() => {
       expect(screen.getByTitle('Grafana')).toBeTruthy();
     });
@@ -234,7 +234,7 @@ describe('WorkspaceApp', () => {
       });
 
       // Opening Vault hides the active child WebView
-      await fireEvent.click(screen.getByRole('button', { name: 'Vault Credentials' }));
+      await fireEvent.click(screen.getByTitle('Bitwarden / rbw Vault'));
       await waitFor(() => {
         expect(surfaceHost.hideSurface).toHaveBeenCalledWith('svc-grafana');
       });
@@ -248,7 +248,10 @@ describe('WorkspaceApp', () => {
       expect(vault.search).toHaveBeenCalledWith('grafana.lan', 'https://grafana.lan/');
 
       await fireEvent.click(screen.getByRole('button', { name: 'Copy TOTP' }));
-      await screen.findByText('TOTP for "Grafana Login" copied to clipboard.');
+      const totpMatches = await screen.findAllByText(
+        'Copied TOTP code for Grafana Login (expires in 30s).'
+      );
+      expect(totpMatches.length).toBeGreaterThanOrEqual(1);
       expect(vault.copyTotp).toHaveBeenCalledWith('item-grafana');
 
       await fireEvent.click(screen.getByRole('button', { name: 'Autofill Grafana' }));
