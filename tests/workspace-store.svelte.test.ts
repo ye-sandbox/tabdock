@@ -590,4 +590,155 @@ describe('TabDockStore', () => {
 
     cleanup();
   });
+
+  it('cleans healthByServiceId, metricsByServiceId, edit state, and surfaces on removeGroup({ deleteServices: true })', async () => {
+    const { adapters: baseAdapters } = createMemoryAdapters();
+    const closedSurfaceIds: string[] = [];
+    const adapters: WorkspaceAdapters = {
+      ...baseAdapters,
+      healthCheck: {
+        async checkUrl() {
+          return { reachable: true, checkedAt: '2026-12-09T12:00:00.000Z', latencyMs: 12 };
+        },
+      },
+      surfaceHost: {
+        async openSurface() {},
+        async focusSurface() {},
+        async hideSurface() {},
+        async closeSurface(serviceId) {
+          closedSurfaceIds.push(serviceId);
+        },
+      },
+    };
+
+    let cleanup = () => {};
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+
+          const labSvc = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Proxmox',
+            url: 'https://proxmox.lan/',
+            pinned: true,
+          });
+          const toolSvc = await store.addService({
+            groupId: 'group-tools',
+            name: 'Docs',
+            url: 'https://docs.example.com/',
+            pinned: true,
+          });
+
+          await store.checkAllServicesHealth();
+          store.startEditService(labSvc.id);
+          await store.selectService(labSvc.id);
+          // Re-enter edit mode for labSvc while keeping toolSvc live
+          store.startEditService(labSvc.id);
+          flushSync();
+
+          expect(store.healthByServiceId[labSvc.id]).toBeDefined();
+          expect(store.metricsByServiceId[labSvc.id]).toBeDefined();
+          expect(store.editingServiceId).toBe(labSvc.id);
+          expect(store.stageMode).toBe('edit-service');
+
+          await store.removeGroup('group-homelab', { deleteServices: true });
+          flushSync();
+
+          expect(store.services.map((s) => s.id)).toEqual([toolSvc.id]);
+          expect(store.healthByServiceId[labSvc.id]).toBeUndefined();
+          expect(store.metricsByServiceId[labSvc.id]).toBeUndefined();
+          expect(store.healthByServiceId[toolSvc.id]).toBeDefined();
+          expect(store.metricsByServiceId[toolSvc.id]).toBeDefined();
+          expect(store.mountedIds).toEqual([toolSvc.id]);
+          expect(store.activeServiceId).toBe(toolSvc.id);
+          expect(store.editingServiceId).toBeNull();
+          expect(store.stageMode).toBe('surface');
+          expect(closedSurfaceIds).toEqual([labSvc.id]);
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
+
+  it('unifies surface teardown and lifecycle metrics across sleepService, sleepAllUnpinned, sleepIdleServices, and removeService', async () => {
+    const { adapters: baseAdapters } = createMemoryAdapters();
+    const closedSurfaceIds: string[] = [];
+    const adapters: WorkspaceAdapters = {
+      ...baseAdapters,
+      surfaceHost: {
+        async openSurface() {},
+        async focusSurface() {},
+        async hideSurface() {},
+        async closeSurface(serviceId) {
+          closedSurfaceIds.push(serviceId);
+        },
+      },
+    };
+
+    let cleanup = () => {};
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+          await store.setIdleSleepMinutes(5);
+
+          const pinned = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Portainer',
+            url: 'http://192.168.1.10:9000',
+            pinned: true,
+          });
+          const unpinnedA = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Grafana',
+            url: 'http://192.168.1.10:3000',
+            pinned: false,
+          });
+          const unpinnedB = await store.addService({
+            groupId: 'group-homelab',
+            name: 'Prom',
+            url: 'http://192.168.1.10:9090',
+            pinned: false,
+          });
+
+          // 1) sleepService
+          await store.sleepService(unpinnedA.id);
+          flushSync();
+          expect(store.getSurfaceStatus(unpinnedA.id)).toBe('sleeping');
+          expect(closedSurfaceIds).toEqual([unpinnedA.id]);
+
+          // 2) sleepIdleServices
+          store.touchService(unpinnedB.id, 1_000);
+          const sleptIdle = await store.sleepIdleServices(1_000 + 6 * 60_000);
+          flushSync();
+          expect(sleptIdle).toEqual([unpinnedB.id]);
+          expect(store.getSurfaceStatus(unpinnedB.id)).toBe('sleeping');
+          expect(store.getServiceMetrics(unpinnedB.id).idleSleepCount).toBe(1);
+          expect(closedSurfaceIds).toEqual([unpinnedA.id, unpinnedB.id]);
+
+          // 3) Wake unpinnedA and sleepAllUnpinned
+          await store.wakeService(unpinnedA.id);
+          await store.sleepAllUnpinned();
+          flushSync();
+          expect(store.mountedIds).toEqual([pinned.id]);
+          expect(store.activeServiceId).toBeNull();
+          expect(closedSurfaceIds).toEqual([unpinnedA.id, unpinnedB.id, unpinnedA.id]);
+
+          // 4) removeService
+          await store.removeService(pinned.id);
+          flushSync();
+          expect(store.services.map((s) => s.id)).toEqual([unpinnedA.id, unpinnedB.id]);
+          expect(closedSurfaceIds).toEqual([unpinnedA.id, unpinnedB.id, unpinnedA.id, pinned.id]);
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
 });

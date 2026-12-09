@@ -6,15 +6,9 @@ import {
   type TabDockLocale,
   type Translations,
 } from './i18n';
-import {
-  applyMetricsEvent,
-  compactMetricsEvents,
-  MAX_METRICS_EVENTS,
-  toServiceMetrics,
-  type InternalServiceMetrics,
-} from './metrics';
+import { toServiceMetrics, type InternalServiceMetrics } from './metrics';
 import type { CapturedTabInfo, SurfaceBounds, WorkspaceAdapters } from './ports';
-import { normalizeServiceUrl, parseWorkspaceSnapshotJson } from './rules';
+import { parseWorkspaceSnapshotJson } from './rules';
 import {
   applyTablynTheme,
   DEFAULT_THEME_STATE,
@@ -40,34 +34,37 @@ import {
   type WorkspaceMetricsSummary,
   type WorkspaceSnapshotV1,
 } from './types';
+import {
+  appendAndCompactMetrics,
+  collectSystemMetrics,
+  computeWorkspaceMetrics,
+  executeHealthCheck,
+  loadPersistedMetricsState,
+} from './workspace/health-metrics';
+import {
+  createServiceRecord,
+  findIdleServicesToSleep,
+  planGroupRemoval,
+  planTabCapture,
+  reorderGroupList,
+  updateServiceRecord,
+} from './workspace/lifecycle';
+import {
+  buildWorkspaceSnapshot,
+  computeInitialMountedState,
+  createDefaultSnapshot,
+  createId,
+  normalizeSnapshotState,
+  nowIso,
+} from './workspace/snapshot';
+import {
+  closeSurfaces,
+  deleteServicesFromState,
+  unmountServices,
+  type ServiceTrackingMaps,
+} from './workspace/teardown';
 
-function createId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `td-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
-
-export function createDefaultSnapshot(): WorkspaceSnapshotV1 {
-  return {
-    version: 1,
-    groups: [
-      { id: 'group-homelab', name: 'Homelab', collapsed: false, order: 0 },
-      { id: 'group-tools', name: 'Web & Tools', collapsed: false, order: 1 },
-    ],
-    services: [],
-    activeServiceId: null,
-    idleSleepMinutes: DEFAULT_IDLE_SLEEP_MINUTES,
-    healthPollMinutes: DEFAULT_HEALTH_POLL_MINUTES,
-    defaultOpenMode: DEFAULT_OPEN_MODE,
-    autoWakeOnSelect: DEFAULT_AUTO_WAKE_ON_SELECT,
-    updatedAt: nowIso(),
-  };
-}
+export { createDefaultSnapshot };
 
 export class TabDockStore {
   groups = $state<ServiceGroup[]>([]);
@@ -118,6 +115,13 @@ export class TabDockStore {
     this.runtimeMode = adapters.surfaceHost ? 'tauri' : 'extension';
   }
 
+  private get trackingMaps(): ServiceTrackingMaps {
+    return {
+      lastActiveAtByServiceId: this.lastActiveAtByServiceId,
+      liveStartedAtByServiceId: this.liveStartedAtByServiceId,
+    };
+  }
+
   surfaceStatusById = $derived.by<Record<string, SurfaceStatus>>(() => {
     const map: Record<string, SurfaceStatus> = {};
     for (const svc of this.services) {
@@ -154,40 +158,14 @@ export class TabDockStore {
     Object.values(this.healthByServiceId).some((entry) => entry.status === 'checking')
   );
 
-  workspaceMetrics = $derived.by<WorkspaceMetricsSummary>(() => {
-    let pinnedServices = 0;
-    let embedServices = 0;
-    let tabServices = 0;
-    let reachableServices = 0;
-    let unreachableServices = 0;
-    let totalIdleSleeps = 0;
-
-    for (const svc of this.services) {
-      if (svc.pinned) pinnedServices += 1;
-      if (svc.openMode === 'embed') embedServices += 1;
-      else tabServices += 1;
-
-      const health = this.healthByServiceId[svc.id];
-      if (health?.status === 'reachable') reachableServices += 1;
-      else if (health?.status === 'unreachable') unreachableServices += 1;
-
-      totalIdleSleeps += this.metricsByServiceId[svc.id]?.idleSleepCount ?? 0;
-    }
-
-    const totalServices = this.services.length;
-    const liveServices = this.liveCount;
-    return {
-      totalServices,
-      liveServices,
-      sleepingServices: Math.max(0, totalServices - liveServices),
-      pinnedServices,
-      embedServices,
-      tabServices,
-      reachableServices,
-      unreachableServices,
-      totalIdleSleeps,
-    };
-  });
+  workspaceMetrics = $derived.by<WorkspaceMetricsSummary>(() =>
+    computeWorkspaceMetrics({
+      services: this.services,
+      liveCount: this.liveCount,
+      healthByServiceId: this.healthByServiceId,
+      metricsByServiceId: this.metricsByServiceId,
+    })
+  );
 
   getSurfaceStatus(serviceId: string): SurfaceStatus {
     return this.mountedIds.includes(serviceId) ? 'live' : 'sleeping';
@@ -213,10 +191,10 @@ export class TabDockStore {
     }
     this.isRefreshingSystem = true;
     try {
-      const sampled = await this.adapters.systemMetrics.collectAppMetrics();
-      this.systemMetrics = sampled;
-      return sampled;
-    } catch {
+      this.systemMetrics = await collectSystemMetrics(
+        this.adapters.systemMetrics,
+        this.systemMetrics
+      );
       return this.systemMetrics;
     } finally {
       this.isRefreshingSystem = false;
@@ -234,50 +212,10 @@ export class TabDockStore {
       [serviceId]: { status: 'checking', checkedAt: null },
     };
 
-    try {
-      const result = await this.adapters.healthCheck.checkUrl(target.url);
-      const next: ServiceHealthState = {
-        status: result.reachable ? 'reachable' : 'unreachable',
-        checkedAt: result.checkedAt,
-        ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
-        ...(result.dnsMs !== undefined ? { dnsMs: result.dnsMs } : {}),
-        ...(result.tcpMs !== undefined ? { tcpMs: result.tcpMs } : {}),
-        ...(result.error !== undefined ? { error: result.error } : {}),
-      };
-      this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: next };
-      await this.recordMetricsEvents([
-        {
-          type: 'health',
-          serviceId,
-          checkedAt: result.checkedAt,
-          reachable: result.reachable,
-          ...(result.latencyMs !== undefined ? { latencyMs: result.latencyMs } : {}),
-          ...(result.dnsMs !== undefined ? { dnsMs: result.dnsMs } : {}),
-          ...(result.tcpMs !== undefined ? { tcpMs: result.tcpMs } : {}),
-          ...(result.error !== undefined ? { error: result.error } : {}),
-        },
-      ]);
-      return next;
-    } catch (err) {
-      const checkedAt = nowIso();
-      const error = err instanceof Error ? err.message : 'Health check failed';
-      const next: ServiceHealthState = {
-        status: 'unreachable',
-        checkedAt,
-        error,
-      };
-      this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: next };
-      await this.recordMetricsEvents([
-        {
-          type: 'health',
-          serviceId,
-          checkedAt,
-          reachable: false,
-          error,
-        },
-      ]);
-      return next;
-    }
+    const { health, event } = await executeHealthCheck(this.adapters.healthCheck, target);
+    this.healthByServiceId = { ...this.healthByServiceId, [serviceId]: health };
+    await this.recordMetricsEvents([event]);
+    return health;
   }
 
   async checkAllServicesHealth(): Promise<void> {
@@ -287,103 +225,51 @@ export class TabDockStore {
 
   async load(): Promise<void> {
     const stored = await this.adapters.storage.load();
-    const snapshot = stored ?? createDefaultSnapshot();
-    this.applySnapshot(snapshot);
-    await this.loadPersistedMetrics();
+    this.applySnapshot(stored ?? createDefaultSnapshot());
+    const hydrated = await loadPersistedMetricsState(
+      this.adapters.metricsStorage,
+      this.services.map((s) => s.id)
+    );
+    if (hydrated) {
+      this.bufferedMetricsEvents = hydrated.bufferedEvents;
+      this.metricsByServiceId = hydrated.metricsByServiceId;
+    }
     // INVARIANT: Sync declarativeNetRequest rules before mounting iframes so initial sub_frame requests are unblocked.
     await this.syncFramePolicies();
     this.loaded = true;
   }
 
-  private async loadPersistedMetrics(): Promise<void> {
-    if (!this.adapters.metricsStorage) return;
-    try {
-      const events = await this.adapters.metricsStorage.loadEvents();
-      const validIds = this.services.map((s) => s.id);
-      const compacted = compactMetricsEvents(events, validIds);
-      this.bufferedMetricsEvents = compacted;
-
-      let nextMetrics: Record<string, InternalServiceMetrics> = {};
-      for (const event of compacted) {
-        nextMetrics = applyMetricsEvent(nextMetrics, event);
-      }
-      this.metricsByServiceId = nextMetrics;
-    } catch {
-      // Non-fatal: metrics hydration must never block workspace loading.
-    }
-  }
-
   private async recordMetricsEvents(events: MetricsEventV1[]): Promise<void> {
     if (events.length === 0) return;
-
-    let nextMetrics = this.metricsByServiceId;
-    for (const event of events) {
-      nextMetrics = applyMetricsEvent(nextMetrics, event);
-    }
-    this.metricsByServiceId = nextMetrics;
-
-    if (!this.adapters.metricsStorage) return;
-    this.bufferedMetricsEvents = [...this.bufferedMetricsEvents, ...events];
-
-    if (
-      this.bufferedMetricsEvents.length > MAX_METRICS_EVENTS &&
-      this.adapters.metricsStorage.compactEvents
-    ) {
-      const validIds = this.services.map((s) => s.id);
-      this.bufferedMetricsEvents = compactMetricsEvents(this.bufferedMetricsEvents, validIds);
-      await this.adapters.metricsStorage.compactEvents(this.bufferedMetricsEvents);
-      return;
-    }
-
-    await this.adapters.metricsStorage.appendEvents(events);
+    const next = await appendAndCompactMetrics({
+      metricsStorage: this.adapters.metricsStorage,
+      bufferedEvents: this.bufferedMetricsEvents,
+      metricsByServiceId: this.metricsByServiceId,
+      events,
+      validServiceIds: this.services.map((s) => s.id),
+    });
+    this.bufferedMetricsEvents = next.bufferedEvents;
+    this.metricsByServiceId = next.metricsByServiceId;
   }
 
   private applySnapshot(snapshot: WorkspaceSnapshotV1): void {
-    this.groups = [...snapshot.groups].sort((a, b) => a.order - b.order);
-    this.services = snapshot.services;
-    this.activeServiceId = snapshot.activeServiceId;
-    this.idleSleepMinutes =
-      typeof snapshot.idleSleepMinutes === 'number' &&
-      Number.isFinite(snapshot.idleSleepMinutes) &&
-      snapshot.idleSleepMinutes >= 0
-        ? Math.floor(snapshot.idleSleepMinutes)
-        : DEFAULT_IDLE_SLEEP_MINUTES;
-    this.healthPollMinutes =
-      typeof snapshot.healthPollMinutes === 'number' &&
-      Number.isFinite(snapshot.healthPollMinutes) &&
-      snapshot.healthPollMinutes >= 0
-        ? Math.floor(snapshot.healthPollMinutes)
-        : DEFAULT_HEALTH_POLL_MINUTES;
-    this.defaultOpenMode = snapshot.defaultOpenMode === 'tab' ? 'tab' : DEFAULT_OPEN_MODE;
-    this.autoWakeOnSelect =
-      typeof snapshot.autoWakeOnSelect === 'boolean'
-        ? snapshot.autoWakeOnSelect
-        : DEFAULT_AUTO_WAKE_ON_SELECT;
-    this.applyMountedFromSnapshot(snapshot);
-  }
+    const normalized = normalizeSnapshotState(snapshot);
+    this.groups = normalized.groups;
+    this.services = normalized.services;
+    this.activeServiceId = normalized.activeServiceId;
+    this.idleSleepMinutes = normalized.idleSleepMinutes;
+    this.healthPollMinutes = normalized.healthPollMinutes;
+    this.defaultOpenMode = normalized.defaultOpenMode;
+    this.autoWakeOnSelect = normalized.autoWakeOnSelect;
 
-  private applyMountedFromSnapshot(snapshot: WorkspaceSnapshotV1): void {
-    const initialMounted: string[] = [];
-    const now = Date.now();
-    this.lastActiveAtByServiceId = {};
-    this.liveStartedAtByServiceId = {};
-    for (const svc of snapshot.services) {
-      if (
-        svc.openMode === 'embed' &&
-        (svc.pinned || svc.id === snapshot.activeServiceId) &&
-        !initialMounted.includes(svc.id)
-      ) {
-        initialMounted.push(svc.id);
-        this.lastActiveAtByServiceId[svc.id] = now;
-        this.liveStartedAtByServiceId[svc.id] = now;
-      }
-    }
-    this.mountedIds = initialMounted;
+    const mounted = computeInitialMountedState(snapshot.services, snapshot.activeServiceId);
+    this.mountedIds = mounted.mountedIds;
+    this.lastActiveAtByServiceId = mounted.lastActiveAtByServiceId;
+    this.liveStartedAtByServiceId = mounted.liveStartedAtByServiceId;
   }
 
   private toSnapshot(): WorkspaceSnapshotV1 {
-    return {
-      version: 1,
+    return buildWorkspaceSnapshot({
       groups: $state.snapshot(this.groups),
       services: $state.snapshot(this.services),
       activeServiceId: this.activeServiceId,
@@ -391,8 +277,7 @@ export class TabDockStore {
       healthPollMinutes: this.healthPollMinutes,
       defaultOpenMode: this.defaultOpenMode,
       autoWakeOnSelect: this.autoWakeOnSelect,
-      updatedAt: nowIso(),
-    };
+    });
   }
 
   private async persist(syncRules = false): Promise<void> {
@@ -453,29 +338,7 @@ export class TabDockStore {
 
   async addService(input: CreateServiceInput): Promise<ServiceItem> {
     this.errorMessage = null;
-    const normalizedUrl = normalizeServiceUrl(input.url);
-    const trimmedName = input.name.trim();
-    if (!trimmedName) {
-      throw new Error('Service name cannot be empty.');
-    }
-
-    const timestamp = nowIso();
-    const pinned = input.pinned ?? false;
-    const openMode = input.openMode ?? 'embed';
-    const notes = input.notes?.trim();
-
-    const item: ServiceItem = {
-      id: createId(),
-      groupId: input.groupId,
-      name: trimmedName,
-      url: normalizedUrl,
-      pinned,
-      openMode,
-      sleepPolicy: pinned ? 'never' : 'idle',
-      ...(notes ? { notes } : {}),
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
+    const item = createServiceRecord(input);
 
     this.services = [...this.services, item];
     this.activeServiceId = item.id;
@@ -483,7 +346,7 @@ export class TabDockStore {
 
     // INVARIANT: Persist and sync DNR rules before mounting the iframe.
     await this.persist(true);
-    if (openMode === 'embed') {
+    if (item.openMode === 'embed') {
       const nowMs = Date.now();
       this.mountedIds = [...this.mountedIds, item.id];
       this.liveStartedAtByServiceId[item.id] = nowMs;
@@ -510,33 +373,7 @@ export class TabDockStore {
       throw new Error('Service not found.');
     }
 
-    const nextName = input.name !== undefined ? input.name.trim() : existing.name;
-    if (!nextName) {
-      throw new Error('Service name cannot be empty.');
-    }
-
-    const nextUrl = input.url !== undefined ? normalizeServiceUrl(input.url) : existing.url;
-    const nextGroupId = input.groupId ?? existing.groupId;
-    const nextPinned = input.pinned ?? existing.pinned;
-    const nextOpenMode = input.openMode ?? existing.openMode;
-    const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes;
-    const needsRuleSync = nextUrl !== existing.url || nextOpenMode !== existing.openMode;
-
-    const updated: ServiceItem = {
-      ...existing,
-      groupId: nextGroupId,
-      name: nextName,
-      url: nextUrl,
-      pinned: nextPinned,
-      openMode: nextOpenMode,
-      sleepPolicy: nextPinned ? 'never' : 'idle',
-      ...(nextNotes ? { notes: nextNotes } : {}),
-      updatedAt: nowIso(),
-    };
-    if (!nextNotes) {
-      delete updated.notes;
-    }
-
+    const { updated, needsRuleSync } = updateServiceRecord(existing, input);
     this.services = this.services.map((s) => (s.id === serviceId ? updated : s));
     this.syncMountedAfterServiceUpdate(updated);
     this.editingServiceId = null;
@@ -570,7 +407,7 @@ export class TabDockStore {
 
     if (openMode === 'tab') {
       this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
-      await this.adapters.surfaceHost?.closeSurface(serviceId);
+      await closeSurfaces(this.adapters.surfaceHost, [serviceId]);
       await this.persist(true);
       return;
     }
@@ -586,30 +423,8 @@ export class TabDockStore {
   }
 
   async removeService(serviceId: string): Promise<void> {
-    this.services = this.services.filter((s) => s.id !== serviceId);
-    this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
-    delete this.lastActiveAtByServiceId[serviceId];
-    delete this.liveStartedAtByServiceId[serviceId];
-    if (serviceId in this.healthByServiceId) {
-      const nextHealth = { ...this.healthByServiceId };
-      delete nextHealth[serviceId];
-      this.healthByServiceId = nextHealth;
-    }
-    if (serviceId in this.metricsByServiceId) {
-      const nextMetrics = { ...this.metricsByServiceId };
-      delete nextMetrics[serviceId];
-      this.metricsByServiceId = nextMetrics;
-    }
-    if (this.editingServiceId === serviceId) {
-      this.editingServiceId = null;
-      if (this.stageMode === 'edit-service') {
-        this.stageMode = 'surface';
-      }
-    }
-    if (this.activeServiceId === serviceId) {
-      this.activeServiceId = this.mountedIds[0] ?? null;
-    }
-    await this.adapters.surfaceHost?.closeSurface(serviceId);
+    deleteServicesFromState(this, this.trackingMaps, [serviceId]);
+    await closeSurfaces(this.adapters.surfaceHost, [serviceId]);
     await this.persist(true);
   }
 
@@ -640,33 +455,10 @@ export class TabDockStore {
     await this.persist();
   }
 
-  private consumeLiveDurationMs(serviceId: string, nowMs = Date.now()): number | undefined {
-    const startedAt = this.liveStartedAtByServiceId[serviceId];
-    delete this.liveStartedAtByServiceId[serviceId];
-    if (startedAt === undefined) return undefined;
-    return Math.max(0, nowMs - startedAt);
-  }
-
   async sleepService(serviceId: string): Promise<void> {
-    const wasLive = this.mountedIds.includes(serviceId);
-    this.mountedIds = this.mountedIds.filter((id) => id !== serviceId);
-    delete this.lastActiveAtByServiceId[serviceId];
-    const liveDurationMs = this.consumeLiveDurationMs(serviceId);
-    if (this.activeServiceId === serviceId) {
-      this.activeServiceId = null;
-    }
-    if (wasLive) {
-      await this.recordMetricsEvents([
-        {
-          type: 'lifecycle',
-          serviceId,
-          action: 'sleep',
-          at: nowIso(),
-          ...(liveDurationMs !== undefined ? { liveDurationMs } : {}),
-        },
-      ]);
-    }
-    await this.adapters.surfaceHost?.closeSurface(serviceId);
+    const { events } = unmountServices(this, this.trackingMaps, [serviceId], { action: 'sleep' });
+    await this.recordMetricsEvents(events);
+    await closeSurfaces(this.adapters.surfaceHost, [serviceId]);
     await this.persist();
   }
 
@@ -674,32 +466,12 @@ export class TabDockStore {
     const pinnedLiveIds = this.services
       .filter((s) => s.pinned && s.openMode === 'embed')
       .map((s) => s.id);
-    const nowMs = Date.now();
-    const timestamp = nowIso();
-    const events: MetricsEventV1[] = [];
-    const sleptIds: string[] = [];
-
-    for (const id of this.mountedIds) {
-      if (!pinnedLiveIds.includes(id)) {
-        delete this.lastActiveAtByServiceId[id];
-        sleptIds.push(id);
-        const liveDurationMs = this.consumeLiveDurationMs(id, nowMs);
-        events.push({
-          type: 'lifecycle',
-          serviceId: id,
-          action: 'sleep',
-          at: timestamp,
-          ...(liveDurationMs !== undefined ? { liveDurationMs } : {}),
-        });
-      }
-    }
-    this.mountedIds = this.mountedIds.filter((id) => pinnedLiveIds.includes(id));
+    const sleptIds = this.mountedIds.filter((id) => !pinnedLiveIds.includes(id));
+    const { events } = unmountServices(this, this.trackingMaps, sleptIds, { action: 'sleep' });
     if (this.activeServiceId && !pinnedLiveIds.includes(this.activeServiceId)) {
       this.activeServiceId = null;
     }
-    if (this.adapters.surfaceHost && sleptIds.length > 0) {
-      await Promise.all(sleptIds.map((id) => this.adapters.surfaceHost?.closeSurface(id)));
-    }
+    await closeSurfaces(this.adapters.surfaceHost, sleptIds);
     await this.recordMetricsEvents(events);
     await this.persist();
   }
@@ -709,51 +481,27 @@ export class TabDockStore {
   }
 
   async setIdleSleepMinutes(minutes: number): Promise<void> {
-    const normalized = Number.isFinite(minutes)
+    this.idleSleepMinutes = Number.isFinite(minutes)
       ? Math.max(0, Math.floor(minutes))
       : DEFAULT_IDLE_SLEEP_MINUTES;
-    this.idleSleepMinutes = normalized;
     await this.persist();
   }
 
   async sleepIdleServices(nowMs = Date.now()): Promise<string[]> {
-    if (this.idleSleepMinutes <= 0) return [];
-    const thresholdMs = this.idleSleepMinutes * 60_000;
-    const toSleep: string[] = [];
-
-    for (const id of this.mountedIds) {
-      const svc = this.services.find((s) => s.id === id);
-      if (!svc || svc.openMode !== 'embed' || svc.pinned || svc.sleepPolicy !== 'idle') {
-        continue;
-      }
-      const lastActive = this.lastActiveAtByServiceId[id] ?? nowMs;
-      if (nowMs - lastActive >= thresholdMs) {
-        toSleep.push(id);
-      }
-    }
-
+    const toSleep = findIdleServicesToSleep({
+      services: this.services,
+      mountedIds: this.mountedIds,
+      lastActiveAtByServiceId: this.lastActiveAtByServiceId,
+      idleSleepMinutes: this.idleSleepMinutes,
+      nowMs,
+    });
     if (toSleep.length === 0) return [];
 
-    const timestamp = nowIso();
-    const events: MetricsEventV1[] = [];
-    this.mountedIds = this.mountedIds.filter((id) => !toSleep.includes(id));
-    for (const id of toSleep) {
-      delete this.lastActiveAtByServiceId[id];
-      const liveDurationMs = this.consumeLiveDurationMs(id, nowMs);
-      events.push({
-        type: 'lifecycle',
-        serviceId: id,
-        action: 'idle-sleep',
-        at: timestamp,
-        ...(liveDurationMs !== undefined ? { liveDurationMs } : {}),
-      });
-    }
-    if (this.activeServiceId && toSleep.includes(this.activeServiceId)) {
-      this.activeServiceId = null;
-    }
-    if (this.adapters.surfaceHost && toSleep.length > 0) {
-      await Promise.all(toSleep.map((id) => this.adapters.surfaceHost?.closeSurface(id)));
-    }
+    const { events } = unmountServices(this, this.trackingMaps, toSleep, {
+      action: 'idle-sleep',
+      nowMs,
+    });
+    await closeSurfaces(this.adapters.surfaceHost, toSleep);
     await this.recordMetricsEvents(events);
     await this.persist();
     return toSleep;
@@ -818,10 +566,9 @@ export class TabDockStore {
   }
 
   async setHealthPollMinutes(minutes: number): Promise<void> {
-    const normalized = Number.isFinite(minutes)
+    this.healthPollMinutes = Number.isFinite(minutes)
       ? Math.max(0, Math.floor(minutes))
       : DEFAULT_HEALTH_POLL_MINUTES;
-    this.healthPollMinutes = normalized;
     if (this.healthTimerId !== null) {
       this.startHealthMonitor();
     }
@@ -892,57 +639,21 @@ export class TabDockStore {
     groupId: string,
     options?: { targetGroupId?: string; deleteServices?: boolean }
   ): Promise<void> {
-    const exists = this.groups.some((g) => g.id === groupId);
-    if (!exists) return;
+    const plan = planGroupRemoval(this.groups, this.services, groupId, options);
+    if (!plan) return;
 
-    const remainingGroups = this.groups
-      .filter((g) => g.id !== groupId)
-      .map((g, idx) => ({ ...g, order: idx }));
-
-    const targetGroupId =
-      !options?.deleteServices &&
-      options?.targetGroupId &&
-      remainingGroups.some((g) => g.id === options.targetGroupId)
-        ? options.targetGroupId
-        : !options?.deleteServices
-          ? remainingGroups[0]?.id
-          : undefined;
-
-    const deletedServiceIds: string[] = [];
-    if (targetGroupId) {
+    if (plan.targetGroupId) {
+      const targetGroupId = plan.targetGroupId;
       this.services = this.services.map((s) =>
         s.groupId === groupId ? { ...s, groupId: targetGroupId, updatedAt: nowIso() } : s
       );
-    } else {
-      for (const svc of this.services) {
-        if (svc.groupId === groupId) {
-          deletedServiceIds.push(svc.id);
-        }
-      }
-      this.services = this.services.filter((s) => s.groupId !== groupId);
-      this.mountedIds = this.mountedIds.filter((id) => !deletedServiceIds.includes(id));
-      for (const id of deletedServiceIds) {
-        delete this.lastActiveAtByServiceId[id];
-        delete this.liveStartedAtByServiceId[id];
-      }
-      if (this.activeServiceId && deletedServiceIds.includes(this.activeServiceId)) {
-        this.activeServiceId = this.mountedIds[0] ?? null;
-      }
-      if (this.editingServiceId && deletedServiceIds.includes(this.editingServiceId)) {
-        this.editingServiceId = null;
-        if (this.stageMode === 'edit-service') {
-          this.stageMode = 'surface';
-        }
-      }
-      if (this.adapters.surfaceHost && deletedServiceIds.length > 0) {
-        await Promise.all(
-          deletedServiceIds.map((id) => this.adapters.surfaceHost?.closeSurface(id))
-        );
-      }
+    } else if (plan.deletedServiceIds.length > 0) {
+      deleteServicesFromState(this, this.trackingMaps, plan.deletedServiceIds);
+      await closeSurfaces(this.adapters.surfaceHost, plan.deletedServiceIds);
     }
 
-    this.groups = remainingGroups;
-    await this.persist(deletedServiceIds.length > 0);
+    this.groups = plan.remainingGroups;
+    await this.persist(plan.deletedServiceIds.length > 0);
   }
 
   async toggleGroupCollapsed(groupId: string): Promise<void> {
@@ -953,24 +664,16 @@ export class TabDockStore {
   }
 
   async reorderGroups(sourceGroupId: string, targetGroupId: string): Promise<void> {
-    if (sourceGroupId === targetGroupId) return;
-    const fromIdx = this.groups.findIndex((g) => g.id === sourceGroupId);
-    const toIdx = this.groups.findIndex((g) => g.id === targetGroupId);
-    if (fromIdx === -1 || toIdx === -1) return;
-
-    const next = [...this.groups];
-    const [moved] = next.splice(fromIdx, 1);
-    if (!moved) return;
-    next.splice(toIdx, 0, moved);
-    this.groups = next.map((g, idx) => ({ ...g, order: idx }));
+    const reordered = reorderGroupList(this.groups, sourceGroupId, targetGroupId);
+    if (!reordered) return;
+    this.groups = reordered;
     await this.persist();
   }
 
   async moveGroup(groupId: string, direction: 'up' | 'down'): Promise<void> {
     const idx = this.groups.findIndex((g) => g.id === groupId);
     if (idx === -1) return;
-    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    const targetGroup = this.groups[targetIdx];
+    const targetGroup = this.groups[direction === 'up' ? idx - 1 : idx + 1];
     if (!targetGroup) return;
     await this.reorderGroups(groupId, targetGroup.id);
   }
@@ -1020,87 +723,21 @@ export class TabDockStore {
     tabs: CapturedTabInfo[];
   }): Promise<{ group: ServiceGroup; added: ServiceItem[]; skippedCount: number }> {
     this.errorMessage = null;
-    if (options.tabs.length === 0) {
-      throw new Error('No open tabs to capture.');
-    }
+    const plan = planTabCapture({
+      groups: this.groups,
+      services: this.services,
+      options,
+    });
 
-    const trimmedNewName = options.newGroupName?.trim();
-    let targetGroup: ServiceGroup | undefined;
-    let isNewGroup = false;
-
-    if (trimmedNewName) {
-      targetGroup = {
-        id: createId(),
-        name: trimmedNewName,
-        collapsed: false,
-        order: this.groups.length,
-      };
-      isNewGroup = true;
-    } else if (options.groupId) {
-      targetGroup = this.groups.find((g) => g.id === options.groupId);
-      if (!targetGroup) {
-        throw new Error('Target group not found.');
+    if (plan.added.length > 0) {
+      if (plan.isNewGroup) {
+        this.groups = [...this.groups, plan.targetGroup];
       }
-    } else {
-      targetGroup = this.groups[0];
-      if (!targetGroup) {
-        targetGroup = {
-          id: createId(),
-          name: 'Captured Tabs',
-          collapsed: false,
-          order: 0,
-        };
-        isNewGroup = true;
-      }
-    }
-
-    const seenUrls: Record<string, true> = {};
-    for (const svc of this.services) {
-      if (svc.groupId === targetGroup.id) {
-        seenUrls[svc.url] = true;
-      }
-    }
-    const timestamp = nowIso();
-    const added: ServiceItem[] = [];
-    let skippedCount = 0;
-
-    for (const tab of options.tabs) {
-      let normalizedUrl: string;
-      try {
-        normalizedUrl = normalizeServiceUrl(tab.url);
-      } catch {
-        skippedCount += 1;
-        continue;
-      }
-
-      if (seenUrls[normalizedUrl]) {
-        skippedCount += 1;
-        continue;
-      }
-
-      seenUrls[normalizedUrl] = true;
-      added.push({
-        id: createId(),
-        groupId: targetGroup.id,
-        name: tab.title.trim() || normalizedUrl,
-        url: normalizedUrl,
-        pinned: false,
-        openMode: 'embed',
-        sleepPolicy: 'idle',
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      });
-    }
-
-    if (added.length > 0) {
-      if (isNewGroup) {
-        this.groups = [...this.groups, targetGroup];
-      }
-      this.services = [...this.services, ...added];
+      this.services = [...this.services, ...plan.added];
       await this.persist(true);
     }
 
-    return { group: targetGroup, added, skippedCount };
+    return { group: plan.targetGroup, added: plan.added, skippedCount: plan.skippedCount };
   }
 
   async importSnapshotJson(raw: string): Promise<{ groupCount: number; serviceCount: number }> {
