@@ -7,13 +7,7 @@
 
 ## Active Task
 
-### [90.5] Modularize Rust Backend (`src-tauri/src/lib.rs` & `vault.rs`) & Cache Vault CLI Provider
-
-Split `src-tauri/src/lib.rs` into `workspace.rs`, `health.rs`, `metrics.rs`, and `webview.rs` (sharing a `position_and_show_webview` helper between `open_service_webview` and `focus_service_webview`); cache `VaultProvider` inside `VaultState`, extract `bw`/`rbw` provider submodules, and move inline autofill JS to `include_str!("autofill.js")`.
-
-- [ ] Split `src-tauri/src/lib.rs` into `workspace.rs`, `health.rs`, `metrics.rs`, and `webview.rs` with shared `position_and_show_webview` helper.
-- [ ] Cache `VaultProvider` inside `VaultState`, extract `bw`/`rbw` provider submodules, and move inline autofill JS to `include_str!("autofill.js")`.
-- [ ] Run `cargo check` (if Rust toolchain is available) and pass `pnpm test`, `pnpm run check`, `pnpm run lint`, and `pnpm run build`.
+_No active task — backlog is empty. Ready for next milestone or release wrap-up (`[99.1]`)._
 
 ---
 
@@ -35,6 +29,7 @@ Split `src-tauri/src/lib.rs` into `workspace.rs`, `health.rs`, `metrics.rs`, and
 | [90.2] | Segregate `WorkspaceAdapters` Ports & Remove `"now"` Timestamp Sentinel | `3cebbdb` | 2026-12-09 |
 | [90.3] | Decompose `TabDockStore` & Unify Service Teardown                       | `6b0c6b7` | 2026-12-09 |
 | [90.4] | Consolidate Shared UI Primitives & Coalesce Tauri Bounds Sync           | `c844a56` | 2026-12-09 |
+| [90.5] | Modularize Rust Backend (`lib.rs` & `vault.rs`) & Cache Vault Provider  | `25b33ca` | 2026-12-09 |
 
 ---
 
