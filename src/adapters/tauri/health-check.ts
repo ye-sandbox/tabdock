@@ -9,10 +9,7 @@ export class TauriHealthCheckAdapter implements HealthCheckAdapter {
       const result = await this.invoker<HealthCheckResult>('check_service_health', { url });
       return {
         ...result,
-        checkedAt:
-          result.checkedAt && result.checkedAt !== 'now'
-            ? result.checkedAt
-            : new Date().toISOString(),
+        checkedAt: result.checkedAt || new Date().toISOString(),
       };
     } catch (error) {
       return {

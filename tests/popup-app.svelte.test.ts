@@ -17,6 +17,10 @@ function createPopupTestAdapters(openTabs: CapturedTabInfo[]) {
         snapshot = next;
       },
     },
+    externalNavigation: {
+      async openExternalTab() {},
+      focusOrOpenWorkspace,
+    },
     framePolicy: {
       async syncOrigins() {},
     },
@@ -28,8 +32,6 @@ function createPopupTestAdapters(openTabs: CapturedTabInfo[]) {
         return openTabs;
       },
       async closeTabs() {},
-      async openExternalTab() {},
-      focusOrOpenWorkspace,
     },
   };
 

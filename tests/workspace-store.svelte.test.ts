@@ -18,6 +18,12 @@ function createMemoryAdapters() {
         saved = snapshot;
       },
     },
+    externalNavigation: {
+      async openExternalTab(url) {
+        openedTabs.push(url);
+      },
+      async focusOrOpenWorkspace() {},
+    },
     framePolicy: {
       async syncOrigins(urls) {
         syncedOrigins = urls;
@@ -31,10 +37,6 @@ function createMemoryAdapters() {
         return [];
       },
       async closeTabs() {},
-      async openExternalTab(url) {
-        openedTabs.push(url);
-      },
-      async focusOrOpenWorkspace() {},
     },
   };
 
@@ -534,6 +536,53 @@ describe('TabDockStore', () => {
           expect(store.services).toHaveLength(0);
           expect(getSyncedOrigins()).toEqual([]);
 
+          resolve();
+        })();
+      });
+    });
+
+    cleanup();
+  });
+
+  it('operates cleanly when optional framePolicy and tabCapture adapters are omitted', async () => {
+    const openedTabs: string[] = [];
+    let saved: WorkspaceSnapshotV1 | null = null;
+    const adapters: WorkspaceAdapters = {
+      storage: {
+        async load() {
+          return saved;
+        },
+        async save(snapshot) {
+          saved = snapshot;
+        },
+      },
+      externalNavigation: {
+        async openExternalTab(url) {
+          openedTabs.push(url);
+        },
+        async focusOrOpenWorkspace() {},
+      },
+    };
+
+    let cleanup = () => {};
+    await new Promise<void>((resolve) => {
+      cleanup = $effect.root(() => {
+        void (async () => {
+          const store = new TabDockStore(adapters);
+          await store.load();
+          flushSync();
+
+          const svc = await store.addService({
+            groupId: store.groups[0]!.id,
+            name: 'Docs',
+            url: 'https://docs.example.com/',
+            openMode: 'embed',
+            pinned: false,
+          });
+          flushSync();
+
+          await store.openInNativeTab(svc.id);
+          expect(openedTabs).toEqual(['https://docs.example.com/']);
           resolve();
         })();
       });

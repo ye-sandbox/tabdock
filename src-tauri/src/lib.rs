@@ -5,7 +5,7 @@ use std::io::Write;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 
@@ -38,6 +38,32 @@ pub struct ProcessResourceMetrics {
     pub cpu_percent: f32,
     pub process_count: usize,
     pub sampled_at: String,
+}
+
+fn utc_now_iso() -> String {
+    let duration = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
+    let total_secs = duration.as_secs();
+    let millis = duration.subsec_millis();
+
+    let days = (total_secs / 86_400) as i64;
+    let secs_of_day = total_secs % 86_400;
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    // Howard Hinnant's civil_from_days algorithm (days since 1970-01-01)
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
 }
 
 fn metrics_file_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -127,7 +153,7 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn check_service_health(url: String) -> HealthCheckResult {
-    let checked_at = "now".to_string();
+    let checked_at = utc_now_iso();
     let parsed = match url.parse::<tauri::Url>() {
         Ok(u) => u,
         Err(err) => {
@@ -235,7 +261,7 @@ fn collect_system_metrics() -> Result<Option<ProcessResourceMetrics>, String> {
         rss_bytes,
         cpu_percent,
         process_count,
-        sampled_at: "now".to_string(),
+        sampled_at: utc_now_iso(),
     }))
 }
 

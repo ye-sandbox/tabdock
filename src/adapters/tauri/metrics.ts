@@ -12,10 +12,7 @@ export class TauriSystemMetricsAdapter implements SystemMetricsAdapter {
       if (!result) return null;
       return {
         ...result,
-        sampledAt:
-          result.sampledAt && result.sampledAt !== 'now'
-            ? result.sampledAt
-            : new Date().toISOString(),
+        sampledAt: result.sampledAt || new Date().toISOString(),
       };
     } catch {
       return null;

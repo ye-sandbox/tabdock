@@ -403,6 +403,7 @@ export class TabDockStore {
   }
 
   private async syncFramePolicies(): Promise<void> {
+    if (!this.adapters.framePolicy) return;
     const embedUrls = this.services.filter((s) => s.openMode === 'embed').map((s) => s.url);
     await this.adapters.framePolicy.syncOrigins(embedUrls);
   }
@@ -415,7 +416,7 @@ export class TabDockStore {
     this.stageMode = 'surface';
 
     if (target.openMode === 'tab') {
-      await this.adapters.tabCapture.openExternalTab(target.url);
+      await this.adapters.externalNavigation.openExternalTab(target.url);
       await this.recordMetricsEvents([
         { type: 'lifecycle', serviceId: target.id, action: 'activate', at: nowIso() },
       ]);
@@ -977,7 +978,7 @@ export class TabDockStore {
   async openInNativeTab(serviceId: string): Promise<void> {
     const target = this.services.find((s) => s.id === serviceId);
     if (!target) return;
-    await this.adapters.tabCapture.openExternalTab(target.url);
+    await this.adapters.externalNavigation.openExternalTab(target.url);
   }
 
   setStageMode(mode: StageMode): void {

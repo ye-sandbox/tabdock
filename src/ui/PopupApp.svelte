@@ -28,6 +28,11 @@
   let feedback = $state<PopupFeedback | null>(null);
 
   async function hydrateTabs() {
+    if (!adapters.tabCapture) {
+      activeTab = null;
+      windowTabs = [];
+      return;
+    }
     const [tab, tabs] = await Promise.all([
       adapters.tabCapture.getActiveTab(),
       adapters.tabCapture.listWindowTabs(),
@@ -64,7 +69,7 @@
   async function handleOpenWorkspace() {
     feedback = null;
     try {
-      await adapters.tabCapture.focusOrOpenWorkspace();
+      await adapters.externalNavigation.focusOrOpenWorkspace();
     } catch (err) {
       feedback = {
         tone: 'error',
@@ -92,7 +97,8 @@
   }
 
   async function handleCaptureAll() {
-    if (windowTabs.length === 0 || !selectedGroupId || busy || loading) return;
+    const tabCapture = adapters.tabCapture;
+    if (!tabCapture || windowTabs.length === 0 || !selectedGroupId || busy || loading) return;
     busy = true;
     feedback = null;
     try {
@@ -104,7 +110,7 @@
       if (closeAfterCapture && result.added.length > 0) {
         const closableIds = collectClosableTabIds(windowTabs);
         if (closableIds.length > 0) {
-          await adapters.tabCapture.closeTabs(closableIds);
+          await tabCapture.closeTabs(closableIds);
           closedCount = closableIds.length;
         }
         await hydrateTabs();

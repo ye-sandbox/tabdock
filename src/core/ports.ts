@@ -22,12 +22,15 @@ export interface CapturedTabInfo {
   url: string;
 }
 
+export interface ExternalNavigationAdapter {
+  openExternalTab(url: string): Promise<void>;
+  focusOrOpenWorkspace(): Promise<void>;
+}
+
 export interface TabCaptureAdapter {
   getActiveTab(): Promise<CapturedTabInfo | null>;
   listWindowTabs(): Promise<CapturedTabInfo[]>;
   closeTabs(tabIds: number[]): Promise<void>;
-  openExternalTab(url: string): Promise<void>;
-  focusOrOpenWorkspace(): Promise<void>;
 }
 
 export interface HealthCheckResult {
@@ -78,8 +81,9 @@ export interface VaultAdapter {
 
 export interface WorkspaceAdapters {
   storage: StorageAdapter;
-  framePolicy: FramePolicyAdapter;
-  tabCapture: TabCaptureAdapter;
+  externalNavigation: ExternalNavigationAdapter;
+  framePolicy?: FramePolicyAdapter;
+  tabCapture?: TabCaptureAdapter;
   healthCheck?: HealthCheckAdapter;
   surfaceHost?: SurfaceHostAdapter;
   vault?: VaultAdapter;

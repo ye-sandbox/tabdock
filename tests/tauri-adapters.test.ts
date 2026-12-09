@@ -44,11 +44,12 @@ describe('Tauri adapters', () => {
   });
 
   it('forwards surface host, external URL, focus, and health checks to Tauri commands', async () => {
+    const checkedAt = '2026-12-09T12:00:00.000Z';
     const { spy, invoker } = createMockInvoker(async (command) => {
       if (command === 'check_service_health') {
         return {
           reachable: true,
-          checkedAt: 'now',
+          checkedAt,
           latencyMs: 12,
         };
       }
@@ -58,18 +59,21 @@ describe('Tauri adapters', () => {
     const adapters = createTauriAdapters(invoker);
     const bounds = { x: 260, y: 0, width: 1020, height: 840 };
 
+    expect(adapters.framePolicy).toBeUndefined();
+    expect(adapters.tabCapture).toBeUndefined();
+
     await adapters.surfaceHost.openSurface('svc-1', 'https://grafana.lan/', bounds);
     await adapters.surfaceHost.focusSurface('svc-1', bounds);
     await adapters.surfaceHost.hideSurface('svc-1');
     await adapters.surfaceHost.closeSurface('svc-1');
-    await adapters.tabCapture.openExternalTab('https://grafana.lan/');
-    await adapters.tabCapture.focusOrOpenWorkspace();
+    await adapters.externalNavigation.openExternalTab('https://grafana.lan/');
+    await adapters.externalNavigation.focusOrOpenWorkspace();
 
     const health = await adapters.healthCheck?.checkUrl('https://grafana.lan/');
 
     expect(health?.reachable).toBe(true);
     expect(health?.latencyMs).toBe(12);
-    expect(health?.checkedAt).not.toBe('now');
+    expect(health?.checkedAt).toBe(checkedAt);
     expect(spy).toHaveBeenCalledWith('open_service_webview', {
       serviceId: 'svc-1',
       url: 'https://grafana.lan/',
@@ -158,6 +162,7 @@ describe('Tauri adapters', () => {
   });
 
   it('collects system metrics and persists JSONL metrics via Tauri IPC', async () => {
+    const sampledAt = '2026-12-09T12:00:00.000Z';
     let jsonlBuffer = '';
     const { spy, invoker } = createMockInvoker(async (command, args) => {
       if (command === 'collect_system_metrics') {
@@ -165,7 +170,7 @@ describe('Tauri adapters', () => {
           rssBytes: 64_000_000,
           cpuPercent: 1.25,
           processCount: 3,
-          sampledAt: 'now',
+          sampledAt,
         };
       }
       if (command === 'load_metrics_jsonl') {
@@ -185,7 +190,7 @@ describe('Tauri adapters', () => {
     const adapters = createTauriAdapters(invoker);
     const sys = await adapters.systemMetrics.collectAppMetrics();
     expect(sys?.rssBytes).toBe(64_000_000);
-    expect(sys?.sampledAt).not.toBe('now');
+    expect(sys?.sampledAt).toBe(sampledAt);
 
     await adapters.metricsStorage.appendEvents([
       {

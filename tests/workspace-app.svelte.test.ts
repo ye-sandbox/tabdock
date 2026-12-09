@@ -20,6 +20,10 @@ function createTestAdapters(
         snapshot = next;
       },
     },
+    externalNavigation: {
+      async openExternalTab() {},
+      async focusOrOpenWorkspace() {},
+    },
     framePolicy: {
       async syncOrigins() {},
     },
@@ -31,8 +35,6 @@ function createTestAdapters(
         return [];
       },
       async closeTabs() {},
-      async openExternalTab() {},
-      async focusOrOpenWorkspace() {},
     },
     ...(surfaceHost ? { surfaceHost } : {}),
     ...(vault ? { vault } : {}),

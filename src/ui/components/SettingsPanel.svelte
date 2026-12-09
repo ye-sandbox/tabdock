@@ -33,7 +33,9 @@
     <SettingsLanguageSection />
     <SettingsAutomationSection />
     <SettingsAppearanceSection />
-    <SettingsCaptureSection />
+    {#if store.adapters.tabCapture}
+      <SettingsCaptureSection />
+    {/if}
     <SettingsBackupSection />
   </div>
 </div>

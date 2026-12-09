@@ -43,9 +43,18 @@
       return;
     }
 
+    const tabCapture = store.adapters.tabCapture;
+    if (!tabCapture) {
+      noticeMessage =
+        store.runtimeMode === 'tauri'
+          ? store.t.settings.capture.noTabsTauri
+          : store.t.settings.capture.noTabsExtension;
+      return;
+    }
+
     capturing = true;
     try {
-      const openTabs = await store.adapters.tabCapture.listWindowTabs();
+      const openTabs = await tabCapture.listWindowTabs();
       if (openTabs.length === 0) {
         lastCaptured = [];
         noticeMessage =
@@ -68,7 +77,7 @@
           .filter((tab) => tab.id !== undefined && capturedUrls.has(tab.url))
           .map((tab) => tab.id as number);
         if (idsToClose.length > 0) {
-          await store.adapters.tabCapture.closeTabs(idsToClose);
+          await tabCapture.closeTabs(idsToClose);
           closedTabs = idsToClose.length;
         }
       }
