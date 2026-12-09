@@ -7,6 +7,10 @@ export default defineConfig({
   root: 'tauri',
   publicDir: '../public',
   plugins: [tailwindcss(), svelte({ configFile: path.resolve(__dirname, 'svelte.config.js') })],
+  optimizeDeps: {
+    // INVARIANT: root='tauri' has no package.json, so vite-plugin-svelte cannot auto-exclude Svelte packages
+    exclude: ['@lucide/svelte', 'bits-ui'],
+  },
   server: {
     port: 1420,
     strictPort: true,
