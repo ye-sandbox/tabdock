@@ -2,6 +2,7 @@
 name = "tabdock"
 version = "0.1.0"
 description = "Unified single-tab workspace hub for self-hosted services and web UIs"
+license = "AGPL-3.0-only"
 edition = "2021"
 
 [lib]
