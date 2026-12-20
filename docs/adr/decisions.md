@@ -1,29 +1,13 @@
----
-author_type: human
-author: Architecture Team
-reviewed_by: Human Lead
-date: 2026-12-02
-status: accepted
-type: architectural-decision-log
----
-
 # Architectural Decisions Log
 
-> **Progressive Disclosure:** Historical and cumulative decisions live here so AI agents do not load them into working context on every interaction.
-> Active runtime contracts stay in [`.agent/NOTES.md`](../../.agent/NOTES.md).
+> Append durable architectural decisions chronologically below. Active runtime contracts stay in [`.agent/NOTES.md`](../../.agent/NOTES.md).
 
----
+## Guidelines
 
-## How to Record Architectural Decisions
+- Record only substantive choices (stack, data model, system boundaries, trade-offs) — never create `.agent/adr/` or individual ADR files.
+- Keep entries concise and falsifiable using: **Context**, **Decision**, **Alternatives**, and **Consequences**.
 
-1. When a substantive design decision or trade-off is approved, append it here chronologically.
-2. Maintain decisions compact and falsifiable using the canonical schema below.
-3. If an extraordinary architectural decision requires a massive specification or complex C4 diagrams, create an attachment at `docs/adr/ADR-XXX-<name>.md` and link it directly from the entry here.
-4. In `.agent/NOTES.md`, maintain only **Active Contracts** and link to this file for background rationale.
-
----
-
-## Cumulative Decisions
+## Decisions
 
 ### [2026-12-02] Two-Phase Delivery: MV3 Browser Extension First, Tauri v2 Desktop Second
 
