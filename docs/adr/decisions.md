@@ -1,29 +1,13 @@
----
-author_type: human
-author: Architecture Team
-reviewed_by: Human Lead
-date: 2026-12-02
-status: accepted
-type: architectural-decision-log
----
-
 # Architectural Decisions Log
 
-> **Progressive Disclosure:** Historical and cumulative decisions live here so AI agents do not load them into working context on every interaction.
-> Active runtime contracts stay in [`.agent/NOTES.md`](../../.agent/NOTES.md).
+> Append durable architectural decisions chronologically below. Active runtime contracts stay in [`.agent/NOTES.md`](../../.agent/NOTES.md).
 
----
+## Guidelines
 
-## How to Record Architectural Decisions
+- Record only substantive choices (stack, data model, system boundaries, trade-offs) — never create `.agent/adr/` or individual ADR files.
+- Keep entries concise and falsifiable using: **Context**, **Decision**, **Alternatives**, and **Consequences**.
 
-1. When a substantive design decision or trade-off is approved, append it here chronologically.
-2. Maintain decisions compact and falsifiable using the canonical schema below.
-3. If an extraordinary architectural decision requires a massive specification or complex C4 diagrams, create an attachment at `docs/adr/ADR-XXX-<name>.md` and link it directly from the entry here.
-4. In `.agent/NOTES.md`, maintain only **Active Contracts** and link to this file for background rationale.
-
----
-
-## Cumulative Decisions
+## Decisions
 
 ### [2026-12-02] Two-Phase Delivery: MV3 Browser Extension First, Tauri v2 Desktop Second
 
@@ -45,3 +29,10 @@ type: architectural-decision-log
 - **Decision:** Isolate runtime capabilities behind explicit TypeScript ports in `src/core/ports.ts` (`StorageAdapter`, `SurfaceHostAdapter`, `FramePolicyAdapter`, `TabCaptureAdapter`). Enforce a non-overlapping layout invariant in UI components: dialogs, settings panels, and add/edit forms either live inside the sidebar or replace the active surface area rather than floating over the embedded viewport.
 - **Alternatives Considered:** Coupling Svelte components directly to `chrome.*` APIs and floating modal overlays over `<iframe>`s (would force UI/state rewrites when porting to Tauri).
 - **Consequences:** `src/core/` and `src/ui/` remain 100% runtime-agnostic and portable to Tauri v2 with zero layout redesign.
+
+### [2026-12-20] Spin Out Personal Command Hub Evolution as New Repository: `helm`
+
+- **Context:** The user wants to evolve TabDock's single-tab workspace concept beyond a browser/service dock into a broader personal command hub covering a Homepage/dashboard view, Uptime Kuma monitoring, TabDock live/hibernated surfaces, local AI token consumption, recurring subscriptions/costs, and Hermes assistant integration. Product and layout inspiration draws from **[Glance](https://github.com/glanceapp/glance)** (fast, multi-page, flexible column sizes, composable/custom widgets, strong themeability, declarative config) and PC Hub (top-level domain navigation and AI token usage dashboard).
+- **Decision:** Keep this repository (`tabdock`) intact as the MV3 browser extension / companion tab-capture tool, and spin out the modular desktop hub as a **new repository named `helm`** (planned at `~/github/ye-sandbox/helm`), targeting **Tauri v2** as the primary runtime. Preserve the hexagonal adapter boundary, the non-overlapping native WebView viewport invariant, and Rust-only secret handling. Start external integrations (`HermesAdapter`, and `UptimeKumaAdapter` until configured) behind mock/fallback implementations. See [`docs/helm-blueprint.md`](../helm-blueprint.md) for the full handoff specification.
+- **Alternatives Considered:** Expanding `tabdock` directly into a multi-domain super-app (couples MV3 extension constraints with desktop-only capabilities like local AI log parsing, `sysinfo` telemetry, and native WebViews).
+- **Consequences:** `tabdock` stays focused and lightweight; `helm` is free to adopt a Glance-inspired composable multi-page widget architecture and Tauri-first capabilities from day one while reusing `src-tauri/` and core contracts from `tabdock`.

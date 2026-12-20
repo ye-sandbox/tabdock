@@ -25,11 +25,4 @@ Thumbs.db
 .worktrees/
 .gemini/
 .claude/
-.maestri/
-.multigravity/
 *.tsbuildinfo
-
-# dev-harness local-first state
-.harness/queue/done/
-.harness/queue/escalated/
-.harness/worktrees/
